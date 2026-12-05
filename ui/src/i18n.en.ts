@@ -1,6 +1,9 @@
 // Английский словарь: ключ — русская строка интерфейса (как в коде), значение — перевод.
 // Новые строки проверяет `npm run i18n:check`.
 export const EN: Record<string, string> = {
+  "Скачиваем и ставим, потом Axel' перезапустится…": "Downloading and installing, then Axel' restarts…",
+  "Обновится за минуту, миры и сборки останутся.": "Updates in about a minute; worlds and profiles stay.",
+  "Обновить сейчас": "Update now",
   "Канал обновлений": "Update channel",
   "в тестовом новые версии приходят раньше, но в них бывают ошибки": "the test channel gets new versions earlier, but they may have bugs",
   "Стабильный": "Stable",

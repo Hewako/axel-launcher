@@ -1806,6 +1806,47 @@ fn bisect_step(
 }
 
 /// Новая версия Axel' на GitHub (если проверка включена). Ошибки сети — не повод мешать.
+/// Можно ли обновиться прямо из лаунчера: Windows и macOS, на Linux — только AppImage
+/// (пакеты .deb и .rpm обновляет система).
+#[tauri::command]
+fn launcher_can_self_update() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
+/// Скачать и поставить версию `tag` (идея 26): файл обновления проверяется по подписи
+/// ключом из tauri.conf.json, потом лаунчер перезапускается. Миры и сборки не трогаются.
+#[tauri::command]
+async fn launcher_install_update(app: tauri::AppHandle, tag: String) -> CmdResult<()> {
+    use tauri_plugin_updater::UpdaterExt;
+    if !tag.starts_with('v')
+        || !tag[1..]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return Err("Неверная версия".into());
+    }
+    let url = tauri::Url::parse(&format!(
+        "{}/download/{tag}/latest.json",
+        axel_core::updates::RELEASES_URL
+    ))
+    .map_err(|e| e.to_string())?;
+    let update = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("Не удалось проверить обновление: {e}"))?
+        .ok_or("Это обновление уже стоит")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("Обновление не установилось: {e}"))?;
+    app.restart();
+}
+
 #[tauri::command]
 async fn launcher_update(
     state: State<'_, AppState>,
@@ -2273,6 +2314,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let root = axel_core::relocate::resolve_root()
                 .ok_or("Не удалось определить домашнюю папку")?;
@@ -2355,6 +2397,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tray_update,
+            launcher_can_self_update,
+            launcher_install_update,
             main_window,
             app_info,
             room_create,

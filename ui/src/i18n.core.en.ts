@@ -2,6 +2,10 @@
 // Ключ — русская строка из кода Rust, где {x} заменены на {0}, {1}… по порядку. Чего не хватает,
 // покажет `npm run i18n:check`.
 export const CORE_EN: Record<string, string> = {
+  "Неверная версия": "Invalid version",
+  "Не удалось проверить обновление: {0}": "Could not check the update: {0}",
+  "Это обновление уже стоит": "This update is already installed",
+  "Обновление не установилось: {0}": "The update did not install: {0}",
   "Открыть Axel'": "Open Axel'",
   "Выйти": "Quit",
   "Нет главного окна": "No main window",

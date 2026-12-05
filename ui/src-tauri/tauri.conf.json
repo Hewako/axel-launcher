@@ -46,9 +46,18 @@
       "minimumSystemVersion": "11.0",
       "dmg": {
         "background": "installer/dmg-background.png",
-        "windowSize": { "width": 660, "height": 400 },
-        "appPosition": { "x": 180, "y": 170 },
-        "applicationFolderPosition": { "x": 480, "y": 170 }
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 170
+        }
       }
     },
     "linux": {
@@ -81,6 +90,18 @@
         "installerHooks": "installer/hooks.nsh",
         "sidebarImage": "installer/nsis-sidebar.bmp",
         "headerImage": "installer/nsis-header.bmp"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5RDk3M0M2QUI3MDY4RTYKUldUbWFIQ3J4blBaMldzb2hGOXVucUNsaG0vM1pmRVRGaGhITjdCaU5tUS9YSGZ6MzA4WHlLSkMK",
+      "endpoints": [
+        "https://github.com/Hewako/axel-launcher/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

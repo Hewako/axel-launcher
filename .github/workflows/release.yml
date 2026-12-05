@@ -81,6 +81,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AXEL_CURSEFORGE_KEY: ${{ secrets.QUARRY_CURSEFORGE_KEY }}
           AXEL_MS_CLIENT_ID: ${{ secrets.QUARRY_MS_CLIENT_ID }}
+          # Подпись файлов автообновления (идея 26): открытая часть ключа — в tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           projectPath: ui
           args: ${{ matrix.args }}
@@ -91,8 +94,8 @@ jobs:
           # v0.1.0-rc.1, v0.2.0-beta — пробные: лаунчеры игроков не предлагают их как обновление.
           prerelease: ${{ contains(github.ref_name, '-') }}
           assetNamePattern: ${{ matrix.asset }}
-          # Автообновления нет (решение владельца) — файл для него не нужен.
-          includeUpdaterJson: false
+          # latest.json: по нему лаунчер ставит обновление сам и проверяет подпись.
+          includeUpdaterJson: true
 
       # Портативная версия для Windows: тот же лаунчер без установки, в zip. WebView2 она сама не
       # ставит — об этом README-portable.txt внутри (в Windows 11 он уже есть).
@@ -130,12 +133,12 @@ jobs:
           test -n "$id" || { echo "Черновик для $TAG не найден"; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
-      # Архивы .app.tar.gz и подписи нужны только автообновлению, которого нет.
-      - name: Убрать лишние файлы
+      # Старые суммы при повторной сборке; файлы автообновления (.tar.gz, .sig, latest.json) остаются.
+      - name: Убрать старые суммы
         env:
           RELEASE_ID: ${{ steps.rel.outputs.id }}
         run: |
-          gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[] | select(.name | test("\\.tar\\.gz$|\\.sig$|^latest\\.json$|^SHA256SUMS\\.txt$")) | .id' |
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[] | select(.name == "SHA256SUMS.txt") | .id' |
             while read -r asset; do gh api --method DELETE "repos/$REPO/releases/assets/$asset"; done
 
       # Ровно эти файлы — иначе красная сборка: ссылки «Скачать» в README ведут на эти имена.
@@ -146,7 +149,11 @@ jobs:
           expected=$(printf '%s\n' \
             Axel-Launcher-Linux.AppImage Axel-Launcher-Linux.deb Axel-Launcher-Linux.rpm \
             Axel-Launcher-Windows-portable.zip Axel-Launcher-Windows.exe Axel-Launcher-macOS.dmg | sort)
-          actual=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[].name' | sort)
+          expected=$(printf '%s\n' $expected latest.json | sort)
+          # Подписи и архив для автообновления — свои у каждой системы, их не перечисляем.
+          actual=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '.[].name | select(test("\\.sig$|\\.tar\\.gz$") | not)' | sort)
+          test "$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --jq '[.[].name | select(endswith(".sig"))] | length')" -ge 3 \
+            || { echo "Нет подписей автообновления (.sig): проверьте секрет TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
           if [ "$expected" != "$actual" ]; then
             echo "Набор файлов не совпал."; echo "Ожидалось:"; echo "$expected"; echo "Есть:"; echo "$actual"
             exit 1

@@ -120,7 +120,7 @@ jobs:
           AXEL_CURSEFORGE_KEY: ${{ secrets.QUARRY_CURSEFORGE_KEY }}
           ARGS: ${{ matrix.args }}
         run: |
-          echo '{"productName":"Axel Launcher Dev","identifier":"com.axel.launcher.dev","bundle":{"windows":{"nsis":{"installerHooks":"installer/hooks-dev.nsh"}}}}' > dev-config.json
+          echo '{"productName":"Axel Launcher Dev","identifier":"com.axel.launcher.dev","bundle":{"createUpdaterArtifacts":false,"windows":{"nsis":{"installerHooks":"installer/hooks-dev.nsh"}}}}' > dev-config.json
           # shellcheck disable=SC2086
           npm run tauri build -- --debug --features dev-launch --config dev-config.json $ARGS
 
