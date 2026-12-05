@@ -21,6 +21,16 @@ const instances: Instance[] = [
 const params = new URLSearchParams(location.search);
 // ?shot — снимок для README: без тура знакомства.
 if (params.has("shot")) { try { localStorage.setItem("axel.tourDone", "1"); } catch { /* без хранилища */ } }
+// ?click=Моды,Каталог — для снимков: по очереди нажать элементы с такой подписью (текст или aria-label).
+const clicks = params.get("click")?.split(",").filter(Boolean) ?? [];
+if (clicks.length) {
+  const find = (label: string) => [...document.querySelectorAll<HTMLElement>("button, [role=tab], a, [role=button]")]
+    .find((e) => e.getClientRects().length && (e.textContent?.trim().startsWith(label) || e.getAttribute("aria-label") === label));
+  (async () => {
+    await new Promise((r) => setTimeout(r, 1500));
+    for (const c of clicks) { find(decodeURIComponent(c))?.click(); await new Promise((r) => setTimeout(r, 900)); }
+  })();
+}
 const withAccount = params.get("account") !== "none";
 
 mockIPC((cmd, args) => {
