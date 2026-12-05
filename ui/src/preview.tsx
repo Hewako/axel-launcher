@@ -19,6 +19,8 @@ const instances: Instance[] = [
 ];
 
 const params = new URLSearchParams(location.search);
+// ?shot — снимок для README: без тура знакомства.
+if (params.has("shot")) { try { localStorage.setItem("axel.tourDone", "1"); } catch { /* без хранилища */ } }
 const withAccount = params.get("account") !== "none";
 
 mockIPC((cmd, args) => {
