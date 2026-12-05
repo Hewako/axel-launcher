@@ -78,7 +78,11 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [storage, setStorage] = useState<{ label: string; size: number; cleanable: boolean }[] | null>(null);
-  const loadStorage = () => { diagnostics.storage().then(setStorage).catch(() => setStorage([])); };
+  const [savedBytes, setSavedBytes] = useState<number | null>(null);
+  const loadStorage = () => {
+    diagnostics.storage().then(setStorage).catch(() => setStorage([]));
+    diagnostics.filesSaved().then(setSavedBytes).catch(() => setSavedBytes(null));
+  };
 
   useEffect(() => {
     api.globalSettings().then((g) => { setS(g); setArgs((g.launch.jvm_args ?? []).join(" ")); }).catch(() => {});
@@ -264,6 +268,7 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
                 </div>
               ))}
             </div>
+            {savedBytes != null && savedBytes > 0 && <p className="muted small" style={{ margin: "8px 0 0" }}>{t("Одинаковые моды, ресурспаки и шейдеры лежат на диске один раз на все сборки: это сберегло {0}.", sizeText(savedBytes))}</p>}
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn" disabled={!storage.some((p) => p.cleanable && p.size > 0)} onClick={async () => {
                 try { const freed = await diagnostics.cleanCache(); loadStorage(); await dialog.alert(t("Готово"), t("Освобождено {0}. Миры, моды, настройки и корзина не тронуты.", sizeText(freed))); }

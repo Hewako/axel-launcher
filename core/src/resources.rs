@@ -1,7 +1,7 @@
 //! Ресурспаки и шейдеры профиля: список, совместимость по pack_format, порядок и включение
 //! (options.txt), выбранный шейдер Iris (config/iris.properties), установка с Modrinth.
 
-use crate::download::{self, Cancel, Expected, Task, Verify};
+use crate::download::{Cancel, Expected, Task, Verify};
 use crate::error::{Error, IoContext, Result};
 use crate::instance::{InstanceStore, now};
 use crate::mods::lock::{Layer, LockEntry, PackLock, Source};
@@ -380,7 +380,8 @@ pub async fn install(
         return Err(Error::invalid(format!("Недопустимое имя файла: {name}")));
     }
     std::fs::create_dir_all(&dir).at(&dir)?;
-    download::download_all(
+    crate::filestore::download(
+        store.data(),
         vec![Task {
             url: f.url.clone(),
             dest: dir.join(name),

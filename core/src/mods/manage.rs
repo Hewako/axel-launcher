@@ -4,7 +4,7 @@
 use super::lock::{Layer, LockEntry, PackLock, Source};
 use super::{ModFile, inventory};
 use crate::catalog::{self, Version};
-use crate::download::{self, Cancel, Expected, Task, Verify};
+use crate::download::{Cancel, Expected, Task, Verify};
 use crate::error::{Error, IoContext, Result};
 use crate::instance::{Instance, InstanceStore, now};
 use crate::snapshot::{self, SnapshotInfo};
@@ -500,7 +500,10 @@ pub async fn add_files(
     let mut out = Vec::new();
     for (src, name, metas, sha1) in checked {
         let dest = mods_dir.join(&name);
+        // Не писать поверх: прежний файл с тем же именем может быть ссылкой из общего хранилища.
+        let _ = std::fs::remove_file(&dest);
         std::fs::copy(&src, &dest).at(&dest)?;
+        let _ = crate::filestore::adopt(store.data(), &dest, &sha1);
         let v = known.get(&sha1);
         let title = metas[0].name.clone();
         lock.upsert(LockEntry {
@@ -611,7 +614,7 @@ pub async fn apply(
             });
         }
     }
-    download::download_all(tasks, 6, Verify::Full, None, cancel).await?;
+    crate::filestore::download(store.data(), tasks, 6, Verify::Full, None, cancel).await?;
 
     let mut lock = PackLock::load(&c.instance_dir)?;
     for ch in &plan.changes {

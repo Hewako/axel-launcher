@@ -329,6 +329,9 @@ fn extract_prefix(
         }
         let mut buf = Vec::new();
         e.read_to_end(&mut buf).at(zip_path)?;
+        // Файл на месте может быть жёсткой ссылкой из общего хранилища: запись поверх изменила
+        // бы его во всех сборках. Убираем старое имя и пишем новый, отдельный файл.
+        let _ = std::fs::remove_file(&target);
         std::fs::write(&target, buf).at(&target)?;
         n += 1;
     }
@@ -597,7 +600,7 @@ pub async fn import_mrpack(
             tasks.push(task);
             lock.upsert(entry);
         }
-        download::download_all(tasks, 6, Verify::Full, None, cancel).await?;
+        crate::filestore::download(store.data(), tasks, 6, Verify::Full, None, cancel).await?;
         let mut overrides = extract_prefix(path, "overrides/", &game_dir, |_| true)?;
         overrides += extract_prefix(path, "client-overrides/", &game_dir, |_| true)?;
         save_pack_base(path, &store.dir(&id)?)?;
@@ -789,7 +792,7 @@ pub async fn apply_pack_update(
             entries.push(entry);
         }
     }
-    download::download_all(tasks, 6, Verify::Full, None, cancel).await?;
+    crate::filestore::download(store.data(), tasks, 6, Verify::Full, None, cancel).await?;
     for rel in &plan.remove {
         if let Some(p) = safe_join(&game_dir, rel) {
             for candidate in [
@@ -1465,6 +1468,35 @@ mod tests {
             r#"{{"formatVersion":1,"game":"minecraft","name":"Пак","versionId":"{version}","files":[{}],"dependencies":{{"minecraft":"26.3","fabric-loader":"0.19.5"}}}}"#,
             files.join(",")
         )
+    }
+
+    #[test]
+    fn overrides_never_write_into_a_shared_file() {
+        let (_s, root) = store("mrlink");
+        std::fs::create_dir_all(&root).unwrap();
+        // Мод в общем хранилище и ссылка на него в папке игры другой сборки.
+        let shared = root.join("store-sodium.jar");
+        std::fs::write(&shared, b"shared-version").unwrap();
+        let game = root.join("game");
+        std::fs::create_dir_all(game.join("mods")).unwrap();
+        std::fs::hard_link(&shared, game.join("mods/sodium.jar")).unwrap();
+        let p = root.join("p.mrpack");
+        mrpack(
+            &p,
+            &index("1.0", &[]),
+            &[("mods/sodium.jar", "pack-version")],
+        );
+        extract_prefix(&p, "overrides/", &game, |_| true).unwrap();
+        assert_eq!(
+            std::fs::read(game.join("mods/sodium.jar")).unwrap(),
+            b"pack-version"
+        );
+        assert_eq!(
+            std::fs::read(&shared).unwrap(),
+            b"shared-version",
+            "общий файл не тронут"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

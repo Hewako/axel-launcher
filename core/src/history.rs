@@ -7,7 +7,7 @@
 //! Раскладка: `history/<id сборки>/<время>.json` — записи; `history/<id>/hashes.json` — кеш
 //! SHA-1 по (путь, размер, время изменения), чтобы не перечитывать сотни мегабайт модов.
 
-use crate::download::{self, Cancel, Expected, Task, Verify};
+use crate::download::{Cancel, Expected, Task, Verify};
 use crate::error::{Error, IoContext, Result};
 use crate::instance::{Instance, InstanceStore};
 use crate::metadata::sha1_hex;
@@ -636,7 +636,7 @@ pub async fn restore(
             None => missing.push(title(f)),
         }
     }
-    download::download_all(tasks, 8, Verify::Quick, None, cancel).await?;
+    crate::filestore::download(data, tasks, 8, Verify::Quick, None, cancel).await?;
     lock.save(&store.dir(&inst.id)?)?;
     for (rel, sha1) in &recipe.configs {
         if !is_sha1(sha1) {

@@ -63,6 +63,7 @@ mockIPC((cmd, args) => {
       conflicts: [{ key: "key.keyboard.q", actions: ["key.drop", "key.sprint"] }],
       presets: [{ name: "Слабый ноутбук", category: "graphics", count: 6 }],
     };
+    case "files_saved": return 734_003_200;
     case "storage_overview": return [{ label: "Профили (миры, моды, настройки)", size: 6_200_000_000, cleanable: false }, { label: "Библиотеки и ресурсы игры (общие для профилей)", size: 1_900_000_000, cleanable: false }, { label: "Временные файлы и кеш", size: 240_000_000, cleanable: true }];
     case "cache_clean": return 240_000_000;
     case "crash_reports": return [{ file: "crash-2026-10-21_09.30.00-client.txt", when: "2026-10-21 09:30:00", size: 18_000, description: "Rendering overlay" }];

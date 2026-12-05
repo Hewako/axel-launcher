@@ -258,14 +258,13 @@ async fn history_restore(
     id: String,
     at: u64,
 ) -> CmdResult<axel_core::history::Restored> {
-    axel_core::history::restore(
-        &InstanceStore::new(state.data.clone()),
-        &id,
-        at,
-        &Cancel::new(),
-    )
-    .await
-    .map_err(err)
+    let store = InstanceStore::new(state.data.clone());
+    let r = axel_core::history::restore(&store, &id, at, &Cancel::new())
+        .await
+        .map_err(err)?;
+    // Файлы без источника вернулись копиями из истории — тоже в общее хранилище.
+    let _ = axel_core::filestore::adopt_instance(&store, &r.instance.id);
+    Ok(r)
 }
 
 /// Сборки в корзине.
@@ -1723,6 +1722,17 @@ async fn storage_overview(
         .map_err(|e| e.to_string())
 }
 
+/// Сколько места сберегло общее хранилище файлов сборок (одинаковые моды лежат один раз).
+#[tauri::command]
+async fn files_saved(state: State<'_, AppState>) -> CmdResult<u64> {
+    let data = state.data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        axel_core::filestore::saved_bytes(&InstanceStore::new(data))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn cache_clean(state: State<'_, AppState>) -> CmdResult<u64> {
     // Распакованные natives нужны запущенной игре.
@@ -1971,11 +1981,25 @@ async fn import_path(
 ) -> CmdResult<axel_core::import::ImportResult> {
     let store = InstanceStore::new(state.data.clone());
     let p = std::path::PathBuf::from(&path);
+    let r = import_any(&store, &p, skip_optional, project_id, version_id).await?;
+    // Файлы из архива модпака и копии из Prism — тоже в общее хранилище (как скачанные).
+    let _ = axel_core::filestore::adopt_instance(&store, &r.instance.id);
+    Ok(r)
+}
+
+async fn import_any(
+    store: &InstanceStore,
+    p: &std::path::Path,
+    skip_optional: Option<Vec<String>>,
+    project_id: Option<String>,
+    version_id: Option<String>,
+) -> CmdResult<axel_core::import::ImportResult> {
+    let (store, p) = (store, p.to_path_buf());
     if p.is_dir() {
-        axel_core::import::import_mmc(&store, &p).map_err(err)
+        axel_core::import::import_mmc(store, &p).map_err(err)
     } else if p.extension().is_some_and(|e| e == "mrpack") {
         let mut r = axel_core::import::import_mrpack(
-            &store,
+            store,
             &p,
             &skip_optional.unwrap_or_default(),
             &Cancel::new(),
@@ -1991,7 +2015,7 @@ async fn import_path(
         }
         Ok(r)
     } else if p.extension().is_some_and(|e| e == "zip") {
-        axel_core::import::import_curseforge(&store, &p).map_err(err)
+        axel_core::import::import_curseforge(store, &p).map_err(err)
     } else {
         Err("Поддерживаются папка инстанса Prism/MultiMC, .mrpack и .zip CurseForge".into())
     }
@@ -2329,6 +2353,9 @@ pub fn run() {
                         let _ = axel_core::history::record(&store, &inst.id);
                     }
                 }
+                // Общее хранилище файлов: перевести старые сборки один раз, убрать ненужное.
+                axel_core::filestore::adopt_all_once(&store);
+                let _ = axel_core::filestore::gc(&store);
             });
             // Корзина: сборки, пролежавшие дольше срока из настроек, удаляются (рецепт — в истории).
             let days = GlobalSettings::load(&data)
@@ -2486,6 +2513,7 @@ pub fn run() {
             support_report_preview,
             support_report_save,
             storage_overview,
+            files_saved,
             cache_clean,
             options_view,
             options_set,

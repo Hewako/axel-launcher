@@ -133,6 +133,7 @@ export const diagnostics = {
   reportPreview: (id: string) => invoke<{ name: string; content: string }[]>("support_report_preview", { id }),
   reportSave: (id: string, path: string) => invoke<void>("support_report_save", { id, path }),
   storage: () => invoke<{ label: string; size: number; cleanable: boolean }[]>("storage_overview"),
+  filesSaved: () => invoke<number>("files_saved"),
   cleanCache: () => invoke<number>("cache_clean"),
 };
 

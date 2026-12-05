@@ -1,6 +1,7 @@
 // Английский словарь: ключ — русская строка интерфейса (как в коде), значение — перевод.
 // Новые строки проверяет `npm run i18n:check`.
 export const EN: Record<string, string> = {
+  "Одинаковые моды, ресурспаки и шейдеры лежат на диске один раз на все сборки: это сберегло {0}.": "Identical mods, resource packs and shaders are stored once for all profiles: this saved {0}.",
   "От 512 до 262144 МБ": "From 512 to 262144 MB",
   "Скачиваем и ставим, потом Axel' перезапустится…": "Downloading and installing, then Axel' restarts…",
   "Обновится за минуту, миры и сборки останутся.": "Updates in about a minute; worlds and profiles stay.",
