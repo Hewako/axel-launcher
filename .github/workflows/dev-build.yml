@@ -66,7 +66,8 @@ jobs:
         run: |
           # Правило владельца 26.11.2026: оформление полностью как у обычного релиза
           # (тот же текст, те же имена файлов), отличие — только «-d» в конце названия.
-          { cat .github/release/body-rc.md; echo; cat .github/release/body.md; } > notes.md
+          # Без заметки «пробная сборка»: сборки разработчика выходят как основные версии.
+          cat .github/release/body.md > notes.md
           gh release create "$TAG" --repo "$REPO" --draft --prerelease --target "$SHA" \
             --title "Axel' $TAG" --notes-file notes.md
 
