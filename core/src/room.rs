@@ -226,8 +226,7 @@ fn reusable_udp(port: u16) -> std::io::Result<UdpSocket> {
 }
 
 /// Хозяин комнаты: следит, когда мир откроют для сети, и отвечает гостям с этим кодом.
-/// Работает, пока задачу не отменят.
-/// Хозяин комнаты. `share` — сборка, которую гости могут скопировать.
+/// `share` — сборка, которую гости могут скопировать. Работает, пока задачу не отменят.
 pub async fn host(
     code: String,
     on_event: EventFn,
@@ -674,6 +673,89 @@ async fn internet_find(code: &str) -> Result<(iroh::Endpoint, iroh::endpoint::Co
     }
 }
 
+/// Похоже на VPN или туннель: такие адаптеры уводят трафик мимо своей сети.
+fn is_vpn(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "utun",
+        "tun",
+        "tap",
+        "wg",
+        "ppp",
+        "ipsec",
+        "tailscale",
+        "zerotier",
+        "nordlynx",
+        "wireguard",
+        "openvpn",
+        "proton",
+    ]
+    .iter()
+    .any(|p| n.starts_with(p) || n.contains(p))
+}
+
+/// Итог «Проверить связь»: факты, а объясняет их интерфейс.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Diagnosis {
+    /// Адреса в своей сети (Wi-Fi, кабель).
+    pub lan: Vec<String>,
+    /// Адаптеры VPN с адресом IPv4.
+    pub vpn: Vec<String>,
+    /// Порт поиска комнаты открывается.
+    pub port: bool,
+    /// Каталог комнат n0 находится по имени (DNS).
+    pub catalog: bool,
+    /// Посредник n0 доступен: комната работает и через интернет.
+    pub relay: bool,
+    /// Windows: друзьям из сети может мешать брандмауэр.
+    pub windows: bool,
+}
+
+/// Проверить, что может помешать комнате. Занимает до ~20 секунд.
+pub async fn diagnose() -> Diagnosis {
+    let (mut lan, mut vpn) = (Vec::new(), Vec::new());
+    for i in if_addrs::get_if_addrs().unwrap_or_default() {
+        let if_addrs::IfAddr::V4(v4) = &i.addr else {
+            continue;
+        };
+        if v4.ip.is_loopback() || v4.ip.is_link_local() {
+            continue;
+        }
+        if is_vpn(&i.name) {
+            vpn.push(i.name.clone());
+        } else {
+            lan.push(v4.ip.to_string());
+        }
+    }
+    let port = reusable_udp(DISCOVERY_PORT).is_ok();
+    let catalog = matches!(
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::net::lookup_host(("dns.iroh.link", 443))
+        )
+        .await,
+        Ok(Ok(_))
+    );
+    let relay = match iroh::Endpoint::bind(iroh::endpoint::presets::N0).await {
+        Ok(ep) => {
+            let ok = tokio::time::timeout(Duration::from_secs(15), ep.online())
+                .await
+                .is_ok();
+            ep.close().await;
+            ok
+        }
+        Err(_) => false,
+    };
+    Diagnosis {
+        lan,
+        vpn,
+        port,
+        catalog,
+        relay,
+        windows: cfg!(windows),
+    }
+}
+
 /// Хозяин комнаты для копии сборки: в своей сети или через интернет.
 pub enum Remote {
     Lan(SocketAddr),
@@ -842,6 +924,16 @@ mod tests {
     fn loopback_is_this_machine() {
         assert!(is_this_machine("127.0.0.1".parse().unwrap()));
         assert!(!is_this_machine("203.0.113.7".parse().unwrap()));
+    }
+
+    #[test]
+    fn vpn_adapters_are_recognised() {
+        for n in ["utun4", "tun0", "wg0", "Tailscale", "NordLynx", "ppp0"] {
+            assert!(is_vpn(n), "{n}");
+        }
+        for n in ["en0", "eth0", "Wi-Fi", "Ethernet", "wlan0"] {
+            assert!(!is_vpn(n), "{n}");
+        }
     }
 
     #[test]

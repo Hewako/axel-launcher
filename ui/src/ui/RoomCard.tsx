@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errText, loaderName, sizeText, type Instance } from "../api";
-import { prettyCode, room, useRoom, type BuildChanges, type BuildOffer, type CopyGroup } from "../room";
+import { prettyCode, room, useRoom, type BuildChanges, type BuildOffer, type CopyGroup, type Diagnosis } from "../room";
+import { Icon } from "./icons";
 import { t } from "../i18n";
 import { Modal, useDialog } from "./Dialog";
 
@@ -15,6 +16,7 @@ export function RoomCard({ inst, onCopied }: { inst?: Instance; onCopied?: (i: I
   const [copying, setCopying] = useState(false);
   const [changes, setChanges] = useState<BuildChanges | null>(null);
   const [updated, setUpdated] = useState(false);
+  const [checking, setChecking] = useState(false);
   // Гость в комнате хозяина, у которого скопирована эта сборка: не изменил ли он её.
   const sharedCode = r.role === "guest" && inst?.shared_from?.room === r.code ? r.code : "";
   useEffect(() => {
@@ -89,6 +91,8 @@ export function RoomCard({ inst, onCopied }: { inst?: Instance; onCopied?: (i: I
         </>
       )}
       {err && <div className="alert err"><span>{err}</span></div>}
+      <button className="btn link small" onClick={() => setChecking(true)}>{t("Проверить связь")}</button>
+      {checking && <NetCheck onClose={() => setChecking(false)} />}
       {copying && r.role === "guest" && <CopyBuild code={r.code} onClose={() => setCopying(false)} onDone={(i) => { setCopying(false); onCopied?.(i); }} />}
     </section>
   );
@@ -144,6 +148,45 @@ function CopyBuild({ code, onClose, onDone }: { code: string; onClose: () => voi
         <button className="btn" disabled={busy} onClick={onClose}>{t("Отмена")}</button>
         <button className="btn pri" disabled={!offer || busy} onClick={start}>{busy ? <><span className="spinner" /> {t("Копируем…")}</> : t("Скопировать")}</button>
       </div>
+    </Modal>
+  );
+}
+
+/** Что мешает комнате — одной фразой, по самой важной причине. */
+function verdict(d: Diagnosis): { ok: boolean; text: string } {
+  if (!d.lan.length && !d.relay) return { ok: false, text: t("Нет сети. Проверьте подключение к интернету.") };
+  if (d.vpn.length) return { ok: false, text: t("Мешает VPN ({0}). Выключите его на время игры: с ним друзья могут не найти комнату, а связь через интернет не заработать.", d.vpn.join(", ")) };
+  if (!d.port) return { ok: false, text: t("Порт комнаты 47815 занят другой программой. Закройте вторую копию Axel' или программу, которая его заняла.") };
+  if (!d.catalog) return { ok: false, text: t("Каталог комнат не находится: мешает фильтр DNS или блокировщик рекламы. Пока играть получится только в одной сети.") };
+  if (!d.relay) return { ok: false, text: t("Нет связи с посредником: через интернет комната не заработает, только в одной сети. Обычно мешает прокси или строгий брандмауэр.") };
+  return { ok: true, text: t("Всё в порядке: комната работает и в вашей сети, и через интернет.") };
+}
+
+/** «Проверить связь»: своя сеть, VPN, порт комнаты, каталог и посредник. */
+function NetCheck({ onClose }: { onClose: () => void }) {
+  const [d, setD] = useState<Diagnosis | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { room.diagnose().then(setD).catch((e) => setError(errText(e))); }, []);
+  const row = (label: string, ok: boolean, text: string) => (
+    <><dt>{label}</dt><dd className={ok ? "" : "warn-text"}><Icon name={ok ? "check" : "warn"} size={14} /> {text}</dd></>
+  );
+  const v = d && verdict(d);
+  return (
+    <Modal title={t("Проверка связи")} onClose={onClose}>
+      {!d && !error && <p><span className="spinner" /> {t("Проверяем сеть, VPN и доступ к посреднику… Это до 20 секунд.")}</p>}
+      {d && v && <>
+        <div className={v.ok ? "alert ok" : "alert warn"}><span>{v.text}</span></div>
+        <dl className="kv">
+          {row(t("Своя сеть"), d.lan.length > 0, d.lan.length ? d.lan.join(", ") : t("нет подключения"))}
+          {row(t("VPN"), d.vpn.length === 0, d.vpn.length ? t("включён: {0}", d.vpn.join(", ")) : t("нет"))}
+          {row(t("Порт комнаты"), d.port, d.port ? t("свободен") : t("занят"))}
+          {row(t("Каталог комнат"), d.catalog, d.catalog ? t("доступен") : t("недоступен"))}
+          {row(t("Посредник"), d.relay, d.relay ? t("доступен") : t("недоступен"))}
+        </dl>
+        {d.windows && <p className="muted small">{t("Если друзья из вашей сети не находят комнату, разрешите Axel' в брандмауэре Windows для частных сетей.")}</p>}
+      </>}
+      {error && <div className="alert err"><span>{error}</span></div>}
+      <div className="acts"><button className="btn" onClick={onClose}>{t("Закрыть")}</button></div>
     </Modal>
   );
 }

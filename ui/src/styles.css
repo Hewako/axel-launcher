@@ -665,3 +665,4 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .acctlbl { display: inline-flex; align-items: center; gap: 8px; }
 .acctlbl img, .acctlbl canvas { border-radius: 4px; }
 
+.kv dd.warn-text { color: var(--warn); }

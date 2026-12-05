@@ -211,6 +211,12 @@ async fn room_update(
         .map_err(err)
 }
 
+/// «Проверить связь»: что может помешать комнате.
+#[tauri::command]
+async fn room_diagnose() -> axel_core::room::Diagnosis {
+    axel_core::room::diagnose().await
+}
+
 /// Последний код комнаты, куда заходили гостем (подставляется в поле).
 #[tauri::command]
 fn room_last_code(state: State<AppState>) -> Option<String> {
@@ -2566,6 +2572,7 @@ pub fn run() {
             room_copy,
             room_changes,
             room_update,
+            room_diagnose,
             room_last_code,
             room_join,
             room_leave,
