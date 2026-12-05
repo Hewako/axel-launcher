@@ -3,6 +3,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import type { Instance, LoaderKind } from "./api";
+
+export type CopyGroup = "config" | "servers" | "scripts";
+/** Сборка хозяина комнаты, коротко. */
+export type BuildOffer = {
+  name: string; game_version: string; loader: LoaderKind; loader_version: string | null;
+  mods: number; resourcepacks: number; shaders: number; size: number;
+  groups: { group: CopyGroup; files: number; size: number }[];
+};
+export type Copied = { instance: Instance; missing: string[]; blocked: string[] };
 
 type CoreEvent =
   | { kind: "waiting" }
@@ -23,6 +33,8 @@ let state: RoomState = { role: "none" };
 const subs = new Set<(s: RoomState) => void>();
 const set = (s: RoomState) => { state = s; subs.forEach((f) => f(s)); };
 const seen = new Set<string>();
+// Сборка, которую хозяин даёт скопировать: нужна и при смене кода.
+let hostInstance: string | undefined;
 
 listen<CoreEvent>("room-event", ({ payload: e }) => {
   if (e.kind === "error") set({ role: "none", error: e.message });
@@ -34,15 +46,17 @@ listen<CoreEvent>("room-event", ({ payload: e }) => {
 }).catch(() => {});
 
 export const room = {
-  create: async () => { seen.clear(); set({ role: "host", code: await invoke<string>("room_create"), guests: 0 }); },
+  create: async (instance?: string) => { seen.clear(); hostInstance = instance; set({ role: "host", code: await invoke<string>("room_create", { instance }), guests: 0 }); },
   join: async (code: string) => set({ role: "guest", code: await invoke<string>("room_join", { code }) }),
-  newCode: async () => { seen.clear(); set({ role: "host", code: await invoke<string>("room_new_code"), guests: 0 }); },
+  newCode: async () => { seen.clear(); set({ role: "host", code: await invoke<string>("room_new_code", { instance: hostInstance }), guests: 0 }); },
   lastCode: () => invoke<string | null>("room_last_code"),
+  offer: (code: string) => invoke<BuildOffer>("room_offer", { code }),
+  copy: (code: string, groups: CopyGroup[]) => invoke<Copied>("room_copy", { code, groups }),
   leave: async () => { await invoke("room_leave"); set({ role: "none" }); },
 };
 
 /** Код для глаз: K7M2-QX4W-BN8T. */
-export const prettyCode = (c: string) => c.replace(/(.{4})(?=.)/g, "$1-");
+export const prettyCode = (c: string) => c.replace(/-/g, "").replace(/(.{4})(?=.)/g, "$1-");
 
 export function useRoom(): RoomState {
   const [s, setS] = useState(state);

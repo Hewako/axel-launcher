@@ -101,26 +101,75 @@ fn host_code(data: &DataDir, renew: bool) -> String {
     }
 }
 
+/// Запустить комнату хозяина; `instance` — сборка, которую гости могут скопировать.
+fn start_host(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    code: &str,
+    instance: Option<String>,
+) -> CmdResult<()> {
+    let share = match instance {
+        Some(id) => Some(axel_core::share::Host::new(state.data.clone(), &id).map_err(err)?),
+        None => None,
+    };
+    let c = code.to_string();
+    start_room(app, state, move |ev| {
+        Box::pin(axel_core::room::host(c, ev, share))
+    });
+    Ok(())
+}
+
 /// Создать комнату: код закреплён за хозяином, ждём, пока он откроет мир для сети.
 #[tauri::command]
-fn room_create(app: tauri::AppHandle, state: State<AppState>) -> String {
+fn room_create(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    instance: Option<String>,
+) -> CmdResult<String> {
     let code = host_code(&state.data, false);
-    let c = code.clone();
-    start_room(&app, &state, move |ev| {
-        Box::pin(axel_core::room::host(c, ev))
-    });
-    code
+    start_host(&app, &state, &code, instance)?;
+    Ok(code)
 }
 
 /// Сменить код комнаты (старый утёк): новый код, комната перезапускается с ним.
 #[tauri::command]
-fn room_new_code(app: tauri::AppHandle, state: State<AppState>) -> String {
+fn room_new_code(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    instance: Option<String>,
+) -> CmdResult<String> {
     let code = host_code(&state.data, true);
-    let c = code.clone();
-    start_room(&app, &state, move |ev| {
-        Box::pin(axel_core::room::host(c, ev))
-    });
-    code
+    start_host(&app, &state, &code, instance)?;
+    Ok(code)
+}
+
+/// Что за сборка у хозяина комнаты: для окна «Скопировать сборку».
+#[tauri::command]
+async fn room_offer(code: String) -> CmdResult<axel_core::share::Summary> {
+    let code = axel_core::room::normalize_code(&code).ok_or("Неверный код комнаты")?;
+    let remote = axel_core::room::locate(&code).await.map_err(err)?;
+    let offer = axel_core::share::fetch_offer(&remote, &code)
+        .await
+        .map_err(err)?;
+    Ok(offer.summary())
+}
+
+/// Скопировать сборку хозяина комнаты 1:1; `groups` — что ещё взять кроме модов.
+#[tauri::command]
+async fn room_copy(
+    state: State<'_, AppState>,
+    code: String,
+    groups: Vec<axel_core::share::Group>,
+) -> CmdResult<axel_core::share::Copied> {
+    let code = axel_core::room::normalize_code(&code).ok_or("Неверный код комнаты")?;
+    let remote = axel_core::room::locate(&code).await.map_err(err)?;
+    let offer = axel_core::share::fetch_offer(&remote, &code)
+        .await
+        .map_err(err)?;
+    let store = InstanceStore::new(state.data.clone());
+    axel_core::share::copy(&store, &remote, &code, &offer, &groups, &Cancel::new())
+        .await
+        .map_err(err)
 }
 
 /// Последний код комнаты, куда заходили гостем (подставляется в поле).
@@ -2474,6 +2523,8 @@ pub fn run() {
             app_info,
             room_create,
             room_new_code,
+            room_offer,
+            room_copy,
             room_last_code,
             room_join,
             room_leave,

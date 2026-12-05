@@ -38,7 +38,7 @@ function ServerForm({ initial, initialTags, onClose, onSave }: { initial: Server
   );
 }
 
-export function ServersTab({ inst, running }: { inst: Instance; running: boolean }) {
+export function ServersTab({ inst, running, onCopied }: { inst: Instance; running: boolean; onCopied?: (i: Instance) => void }) {
   const dialog = useDialog();
   const [list, setList] = useState<Server[] | null>(null);
   const [pings, setPings] = useState<Record<string, Ping>>({});
@@ -80,7 +80,7 @@ export function ServersTab({ inst, running }: { inst: Instance; running: boolean
 
   return (
     <>
-      <RoomCard />
+      <RoomCard instance={inst.id} onCopied={onCopied} />
       <div className="pagehead" style={{ marginBottom: 14 }}>
         <div>
           <h2 style={{ margin: 0 }}>{t("Серверы")}</h2>

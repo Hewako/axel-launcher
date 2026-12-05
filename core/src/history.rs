@@ -530,7 +530,7 @@ pub struct Restored {
 }
 
 /// Откуда скачать файл рецепта.
-async fn url_for(f: &FileSource, sha1: &str) -> Option<String> {
+pub(crate) async fn url_for(f: &FileSource, sha1: &str) -> Option<String> {
     let version = f.version_id.as_deref()?;
     match f.source {
         Source::Modrinth => {
@@ -553,6 +553,23 @@ async fn url_for(f: &FileSource, sha1: &str) -> Option<String> {
             file.download_url
         }
         _ => None,
+    }
+}
+
+/// Запись pack.lock для файла рецепта, скачанного с источника.
+pub(crate) fn lock_entry(f: &RecipeFile, src: &FileSource) -> LockEntry {
+    LockEntry {
+        path: f.path.trim_end_matches(".disabled").to_string(),
+        sha1: f.sha1.clone(),
+        sha512: None,
+        source: src.source,
+        project_id: Some(src.project_id.clone()),
+        version_id: src.version_id.clone(),
+        version_number: src.version_number.clone(),
+        title: src.title.clone(),
+        layer: src.layer,
+        installed_at: crate::instance::now(),
+        pinned: false,
     }
 }
 
@@ -619,19 +636,7 @@ pub async fn restore(
                     expected: Expected::Sha1(f.sha1.clone()),
                     size: Some(f.size),
                 });
-                lock.upsert(LockEntry {
-                    path: f.path.trim_end_matches(".disabled").to_string(),
-                    sha1: f.sha1.clone(),
-                    sha512: None,
-                    source: src.source,
-                    project_id: Some(src.project_id.clone()),
-                    version_id: src.version_id.clone(),
-                    version_number: src.version_number.clone(),
-                    title: src.title.clone(),
-                    layer: src.layer,
-                    installed_at: crate::instance::now(),
-                    pinned: false,
-                });
+                lock.upsert(lock_entry(f, src));
             }
             None => missing.push(title(f)),
         }

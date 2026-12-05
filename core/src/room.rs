@@ -1,4 +1,4 @@
-//! Комната: игра в мире друга по коду из 5 символов, в одной сети или через интернет.
+//! Комната: игра в мире друга по коду из 12 символов, в одной сети или через интернет.
 //!
 //! Хозяин открывает мир в игре «для сети». Его Minecraft раз в ~1,5 с объявляет мир в локальной
 //! сети (UDP multicast 224.0.2.60:4445, `[MOTD]…[/MOTD][AD]порт[/AD]`) — Axel' хозяина слушает
@@ -7,7 +7,7 @@
 //! объявляет мир у себя — мир появляется в «Сетевой игре», даже если роутер режет multicast.
 //!
 //! Через интернет (как Hamachi) — библиотека iroh. Axel' хозяина поднимает узел, ключ которого
-//! выводится из кода комнаты, поэтому гость по тем же 5 символам знает, кого искать. Адрес узла
+//! выводится из кода комнаты, поэтому гость по тому же коду знает, кого искать. Адрес узла
 //! публикуется в открытом каталоге n0 (DNS/pkarr); соединение идёт напрямую через пробитый NAT,
 //! а если роутеры не пускают — через общий сервер-посредник n0 (данные шифруются от узла до узла).
 //! Гость сначала ищет комнату в своей сети и только потом в интернете.
@@ -29,8 +29,9 @@ const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// Длина кода комнаты: 12 знаков из 32 — 60 бит, перебором не подобрать даже для кода,
 /// закреплённого за хозяином навсегда (решение владельца 05.12.2026, раньше было 5).
 pub const CODE_LEN: usize = 12;
-const PROTO: &str = "AXEL-ROOM 1";
-/// Протокол комнат через интернет (ALPN). Первый байт потока: `?` — что за мир, `>` — проход к игре.
+const PROTO: &str = "AXEL-ROOM 2";
+/// Протокол комнат через интернет (ALPN). Первый байт потока: `?` — что за мир, `>` — проход к игре,
+/// `#` — копия сборки (`share`).
 const ALPN: &[u8] = b"axel/room/1";
 /// Сколько гость ищет комнату в своей сети, прежде чем искать в интернете.
 const LAN_WAIT: Duration = Duration::from_secs(4);
@@ -92,19 +93,22 @@ fn parse_query(data: &[u8]) -> Option<String> {
     normalize_code(code)
 }
 
-/// Ответ хозяина: порт игры и название мира; порт 0 — комната есть, но мир ещё не открыт.
-fn reply(code: &str, world: Option<&(String, u16)>) -> String {
+/// Ответ хозяина: порт игры, порт копии сборки и название мира; порт игры 0 — комната есть, но мир
+/// ещё не открыт; порт сборки 0 — сборку скопировать нельзя.
+fn reply(code: &str, world: Option<&(String, u16)>, share: u16) -> String {
     match world {
-        Some((motd, port)) => format!("{PROTO} ! {code} {port} {motd}"),
-        None => format!("{PROTO} ! {code} 0 "),
+        Some((motd, port)) => format!("{PROTO} ! {code} {port} {share} {motd}"),
+        None => format!("{PROTO} ! {code} 0 {share} "),
     }
 }
 
 /// Что ответил хозяин на наш код.
 #[derive(Debug, Clone, PartialEq)]
 enum Answer {
-    Open(u16, String),
-    Closed,
+    /// Порт игры, порт сборки, название мира.
+    Open(u16, u16, String),
+    /// Мир не открыт; порт сборки.
+    Closed(u16),
 }
 
 /// Ответ хозяина — если это ответ на наш код.
@@ -114,10 +118,12 @@ fn parse_reply(data: &[u8], code: &str) -> Option<Answer> {
         .strip_prefix(PROTO)?
         .strip_prefix(" ! ")?;
     let rest = rest.strip_prefix(code)?.strip_prefix(' ')?;
-    let (port, motd) = rest.split_once(' ').unwrap_or((rest, ""));
+    let (port, rest) = rest.split_once(' ')?;
+    let (share, motd) = rest.split_once(' ').unwrap_or((rest, ""));
+    let share = share.parse::<u16>().ok()?;
     match port.parse::<u16>().ok()? {
-        0 => Some(Answer::Closed),
-        p => Some(Answer::Open(p, motd.to_string())),
+        0 => Some(Answer::Closed(share)),
+        p => Some(Answer::Open(p, share, motd.to_string())),
     }
 }
 
@@ -221,7 +227,12 @@ fn reusable_udp(port: u16) -> std::io::Result<UdpSocket> {
 
 /// Хозяин комнаты: следит, когда мир откроют для сети, и отвечает гостям с этим кодом.
 /// Работает, пока задачу не отменят.
-pub async fn host(code: String, on_event: EventFn) -> Result<()> {
+/// Хозяин комнаты. `share` — сборка, которую гости могут скопировать.
+pub async fn host(
+    code: String,
+    on_event: EventFn,
+    share: Option<Arc<crate::share::Host>>,
+) -> Result<()> {
     let lan = reusable_udp(LAN_PORT).map_err(|e| net_err("порт объявлений Minecraft", e))?;
     // Группу объявлений слушаем на каждом адаптере: игра шлёт их через тот, что выбрала система.
     let mut joined = 0;
@@ -233,6 +244,20 @@ pub async fn host(code: String, on_event: EventFn) -> Result<()> {
             .map_err(|e| net_err("группа объявлений Minecraft", e))?;
     }
     let disc = reusable_udp(DISCOVERY_PORT).map_err(|e| net_err("порт комнаты", e))?;
+    // Копия сборки в своей сети: TCP на любом свободном порту, порт — в ответе на поиск.
+    let shares = match &share {
+        Some(_) => Some(
+            TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))
+                .await
+                .map_err(|e| net_err("порт копии сборки", e))?,
+        ),
+        None => None,
+    };
+    let share_port = shares
+        .as_ref()
+        .and_then(|l| l.local_addr().ok())
+        .map_or(0, |a| a.port());
+    let busy = Arc::new(tokio::sync::Semaphore::new(8));
     on_event(RoomEvent::Waiting);
     let (world_tx, world_rx) = watch::channel::<Option<(String, u16)>>(None);
     // Интернет-часть живёт, пока живёт комната: при закрытии комнаты задача отменяется.
@@ -240,6 +265,7 @@ pub async fn host(code: String, on_event: EventFn) -> Result<()> {
         code.clone(),
         world_rx,
         on_event.clone(),
+        share.clone(),
     )));
     let mut world: Option<(String, u16)> = None;
     let (mut b1, mut b2) = ([0u8; 1024], [0u8; 256]);
@@ -268,13 +294,32 @@ pub async fn host(code: String, on_event: EventFn) -> Result<()> {
                 };
                 if parse_query(&b2[..n]).as_deref() == Some(code.as_str()) {
                     // Отвечаем всегда: «мир ещё не открыт» гостю полезнее, чем тишина.
-                    let _ = disc.send_to(reply(&code, world.as_ref()).as_bytes(), from).await;
+                    let _ = disc.send_to(reply(&code, world.as_ref(), share_port).as_bytes(), from).await;
                     if world.is_some() {
                         on_event(RoomEvent::GuestFound { ip: from.ip().to_string() });
                     }
                 }
             }
+            r = accept(shares.as_ref()) => {
+                let (Ok((stream, _)), Some(h)) = (r, share.clone()) else { continue };
+                // Не больше 8 запросов сразу: остальные подождут.
+                let Ok(permit) = busy.clone().acquire_owned().await else { continue };
+                let code = code.clone();
+                tokio::spawn(async move {
+                    let _ = stream.set_nodelay(true);
+                    crate::share::serve(h, &code, stream).await;
+                    drop(permit);
+                });
+            }
         }
+    }
+}
+
+/// Принять соединение, если есть на чём; иначе ждать вечно.
+async fn accept(l: Option<&TcpListener>) -> std::io::Result<(TcpStream, SocketAddr)> {
+    match l {
+        Some(l) => l.accept().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -286,11 +331,13 @@ pub struct Found {
     pub motd: String,
     /// Адаптер этого компьютера, через который пришёл ответ; `None` — хозяин на этом же компьютере.
     pub via: Option<Ipv4Addr>,
+    /// Где взять копию сборки хозяина.
+    pub share: Option<SocketAddr>,
 }
 
 /// Найти хозяина комнаты в своей сети. Ждём до `wait`: комната может быть создана, а мир открыт позже.
 pub async fn find(code: &str, wait: Duration) -> Result<Found> {
-    search_lan(code, wait).await.map_err(|m| match m {
+    search_lan(code, wait, false).await.map_err(|m| match m {
         Miss::Closed => closed_err(code),
         Miss::Silent => silent_err(code),
         Miss::Failed(e) => e,
@@ -318,7 +365,8 @@ fn silent_err(code: &str) -> Error {
     ))
 }
 
-async fn search_lan(code: &str, wait: Duration) -> std::result::Result<Found, Miss> {
+/// `any` — годится и комната с закрытым миром (для копии сборки), тогда `addr` с портом 0.
+async fn search_lan(code: &str, wait: Duration, any: bool) -> std::result::Result<Found, Miss> {
     use tokio::sync::mpsc;
     use tokio::task::JoinSet;
     let q = query(code);
@@ -371,15 +419,26 @@ async fn search_lan(code: &str, wait: Duration) -> std::result::Result<Found, Mi
         }
         let until = (tokio::time::Instant::now() + Duration::from_secs(1)).min(deadline);
         while let Ok(Some((answer, from, via))) = tokio::time::timeout_at(until, rx.recv()).await {
+            let share = |p: u16| (p != 0).then(|| SocketAddr::new(from.ip(), p));
+            let via = via.filter(|_| !from.ip().is_loopback());
             match answer {
-                Answer::Open(port, motd) => {
+                Answer::Open(port, sp, motd) => {
                     return Ok(Found {
                         addr: SocketAddr::new(from.ip(), port),
                         motd,
-                        via: via.filter(|_| !from.ip().is_loopback()),
+                        via,
+                        share: share(sp),
                     });
                 }
-                Answer::Closed => closed = true,
+                Answer::Closed(sp) if any && sp != 0 => {
+                    return Ok(Found {
+                        addr: SocketAddr::new(from.ip(), 0),
+                        motd: String::new(),
+                        via,
+                        share: share(sp),
+                    });
+                }
+                Answer::Closed(_) => closed = true,
             }
         }
     }
@@ -413,7 +472,7 @@ pub async fn join(code: String, on_event: EventFn) -> Result<()> {
     on_event(RoomEvent::Searching);
     // Узел iroh живёт, пока живёт проход: с ним закрывается и соединение.
     let mut _endpoint = None;
-    let (route, motd, via) = match search_lan(&code, LAN_WAIT).await {
+    let (route, motd, via) = match search_lan(&code, LAN_WAIT, false).await {
         Ok(f) => (Route::Lan(f.addr), f.motd, f.via),
         Err(Miss::Closed) => return Err(closed_err(&code)),
         // В своей сети не нашли (или сети нет) — ищем через интернет.
@@ -498,7 +557,7 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Ключ узла комнаты: из кода, чтобы гость знал адрес хозяина по тем же 5 символам.
+/// Ключ узла комнаты: из кода, чтобы гость знал адрес хозяина по тому же коду.
 /// shortcut: кто знает код, тот может назваться хозяином этой комнаты — как и войти в неё;
 /// при росте до публичных комнат — ключ хозяина отдельно, а код как короткая ссылка на него.
 fn room_key(code: &str) -> iroh::SecretKey {
@@ -520,6 +579,7 @@ async fn internet_host(
     code: String,
     world: watch::Receiver<Option<(String, u16)>>,
     on_event: EventFn,
+    share: Option<Arc<crate::share::Host>>,
 ) {
     let ep = match iroh::Endpoint::builder(iroh::endpoint::presets::N0)
         .secret_key(room_key(&code))
@@ -535,13 +595,19 @@ async fn internet_host(
         .is_ok();
     on_event(RoomEvent::Internet { ok: online });
     while let Some(incoming) = ep.accept().await {
-        let (world, on_event, code) = (world.clone(), on_event.clone(), code.clone());
+        let (world, on_event, code, share) =
+            (world.clone(), on_event.clone(), code.clone(), share.clone());
         tokio::spawn(async move {
             let Ok(conn) = incoming.await else { return };
             let guest = conn.remote_id().fmt_short().to_string();
             while let Ok((mut send, mut recv)) = conn.accept_bi().await {
-                let (world, on_event, code, guest) =
-                    (world.clone(), on_event.clone(), code.clone(), guest.clone());
+                let (world, on_event, code, guest, share) = (
+                    world.clone(),
+                    on_event.clone(),
+                    code.clone(),
+                    guest.clone(),
+                    share.clone(),
+                );
                 tokio::spawn(async move {
                     let mut kind = [0u8; 1];
                     if recv.read_exact(&mut kind).await.is_err() {
@@ -550,7 +616,7 @@ async fn internet_host(
                     let w = world.borrow().clone();
                     match (kind[0], w) {
                         (b'?', w) => {
-                            let _ = send.write_all(reply(&code, w.as_ref()).as_bytes()).await;
+                            let _ = send.write_all(reply(&code, w.as_ref(), 0).as_bytes()).await;
                             let _ = send.finish();
                             if w.is_some() {
                                 on_event(RoomEvent::GuestFound { ip: guest });
@@ -563,6 +629,11 @@ async fn internet_host(
                                 let _ = game.set_nodelay(true);
                                 let mut down = tokio::io::join(recv, send);
                                 let _ = tokio::io::copy_bidirectional(&mut game, &mut down).await;
+                            }
+                        }
+                        (b'#', _) => {
+                            if let Some(h) = share {
+                                crate::share::serve(h, &code, tokio::io::join(recv, send)).await;
                             }
                         }
                         _ => {}
@@ -597,9 +668,72 @@ async fn internet_find(code: &str) -> Result<(iroh::Endpoint, iroh::endpoint::Co
         .await
         .map_err(|_| silent_err(code))??;
     match parse_reply(&answer, code) {
-        Some(Answer::Open(_, motd)) => Ok((ep, conn, motd)),
-        Some(Answer::Closed) => Err(closed_err(code)),
+        Some(Answer::Open(_, _, motd)) => Ok((ep, conn, motd)),
+        Some(Answer::Closed(_)) => Err(closed_err(code)),
         None => Err(silent_err(code)),
+    }
+}
+
+/// Хозяин комнаты для копии сборки: в своей сети или через интернет.
+pub enum Remote {
+    Lan(SocketAddr),
+    Internet {
+        /// Узел живёт, пока жив `Remote`: с ним закрывается и соединение.
+        _endpoint: iroh::Endpoint,
+        conn: iroh::endpoint::Connection,
+    },
+}
+
+impl Remote {
+    /// Отправить строку запроса и вернуть поток ответа.
+    pub async fn open(&self, line: &str) -> Result<Box<dyn tokio::io::AsyncRead + Unpin + Send>> {
+        use tokio::io::AsyncWriteExt;
+        match self {
+            Remote::Lan(addr) => {
+                let mut s = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
+                    .await
+                    .map_err(|_| net_err("копия сборки", std::io::ErrorKind::TimedOut.into()))?
+                    .map_err(|e| net_err("копия сборки", e))?;
+                s.write_all(line.as_bytes())
+                    .await
+                    .map_err(|e| net_err("копия сборки", e))?;
+                Ok(Box::new(s))
+            }
+            Remote::Internet { conn, .. } => {
+                let (mut send, recv) = conn.open_bi().await.map_err(|e| p2p_err("комната", e))?;
+                send.write_all(b"#")
+                    .await
+                    .map_err(|e| p2p_err("комната", e))?;
+                send.write_all(line.as_bytes())
+                    .await
+                    .map_err(|e| p2p_err("комната", e))?;
+                let _ = send.finish();
+                Ok(Box::new(recv))
+            }
+        }
+    }
+}
+
+/// Найти хозяина комнаты для копии сборки: мир может быть ещё не открыт.
+pub async fn locate(code: &str) -> Result<Remote> {
+    match search_lan(code, LAN_WAIT, true).await {
+        Ok(Found { share: Some(a), .. }) => return Ok(Remote::Lan(a)),
+        Ok(_) => {
+            return Err(Error::invalid(
+                "Хозяин этой комнаты не даёт копировать сборку.",
+            ));
+        }
+        Err(Miss::Closed | Miss::Silent | Miss::Failed(_)) => {}
+    }
+    let ep = iroh::Endpoint::bind(iroh::endpoint::presets::N0)
+        .await
+        .map_err(|e| p2p_err("узел комнаты", e))?;
+    match tokio::time::timeout(NET_WAIT, ep.connect(room_key(code).public(), ALPN)).await {
+        Ok(Ok(conn)) => Ok(Remote::Internet {
+            _endpoint: ep,
+            conn,
+        }),
+        _ => Err(silent_err(code)),
     }
 }
 
@@ -659,14 +793,21 @@ mod tests {
             Some("K7M2QX4WBN8T")
         );
         assert_eq!(parse_query(b"AXEL-ROOM 1 ? nope"), None);
-        let r = reply("K7M2QX4WBN8T", Some(&("Мир Васи".to_string(), 51234)));
-        assert_eq!(
-            parse_reply(r.as_bytes(), "K7M2QX4WBN8T"),
-            Some(Answer::Open(51234, "Мир Васи".into()))
+        let r = reply(
+            "K7M2QX4WBN8T",
+            Some(&("Мир Васи".to_string(), 51234)),
+            40001,
         );
         assert_eq!(
-            parse_reply(reply("K7M2QX4WBN8T", None).as_bytes(), "K7M2QX4WBN8T"),
-            Some(Answer::Closed),
+            parse_reply(r.as_bytes(), "K7M2QX4WBN8T"),
+            Some(Answer::Open(51234, 40001, "Мир Васи".into()))
+        );
+        assert_eq!(
+            parse_reply(
+                reply("K7M2QX4WBN8T", None, 40001).as_bytes(),
+                "K7M2QX4WBN8T"
+            ),
+            Some(Answer::Closed(40001)),
             "мир не открыт, это ответ, а не тишина"
         );
         assert_eq!(parse_reply(r.as_bytes(), "AAAAAAAAAAAA"), None, "чужой код");
@@ -718,7 +859,7 @@ mod tests {
     #[ignore = "сеть компьютера: проверено вручную, `cargo test -p axel-core room -- --ignored`"]
     async fn host_answers_search_and_guest_proxies() {
         let code = new_code();
-        let h = tokio::spawn(host(code.clone(), Arc::new(|_| {})));
+        let h = tokio::spawn(host(code.clone(), Arc::new(|_| {}), None));
         tokio::time::sleep(Duration::from_millis(300)).await;
         // «Игра» хозяина: TCP-сервер, который отвечает эхом.
         // Как настоящий Minecraft — на всех адресах: гость стучится по адресу хозяина в сети.
@@ -778,7 +919,7 @@ mod tests {
     #[ignore = "сеть компьютера: `cargo test -p axel-core room -- --ignored`"]
     async fn closed_room_is_reported() {
         let code = new_code();
-        let h = tokio::spawn(host(code.clone(), Arc::new(|_| {})));
+        let h = tokio::spawn(host(code.clone(), Arc::new(|_| {}), None));
         tokio::time::sleep(Duration::from_millis(300)).await;
         let e = find(&code, Duration::from_secs(3)).await.unwrap_err();
         assert!(e.to_string().contains("не открыл мир"), "{e}");
@@ -810,6 +951,7 @@ mod tests {
             code.clone(),
             rx,
             Arc::new(move |e| ev.lock().unwrap().push(e)),
+            None,
         )));
         // Хозяин вышел в сеть и опубликовал адрес.
         for _ in 0..200 {

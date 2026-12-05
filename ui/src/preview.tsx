@@ -80,6 +80,9 @@ mockIPC((cmd, args) => {
     case "servers_save": return null;
     case "room_create": case "room_new_code": return "K7M2QX4WBN8T";
     case "room_last_code": return null;
+    case "room_offer": return { name: "Технология+", game_version: "26.3", loader: "fabric", loader_version: "0.19.5", mods: 87, resourcepacks: 3, shaders: 1, size: 1_480_000_000,
+      groups: [{ group: "config", files: 214, size: 3_100_000 }, { group: "servers", files: 1, size: 900 }, { group: "scripts", files: 12, size: 64_000 }] };
+    case "room_copy": return { instance: instances[0], missing: [], blocked: [] };
     case "room_join": return String(a.code).toUpperCase();
     case "room_leave": return null;
     case "server_tags": return { "mc.example.org": ["друзья", "выживание"] };

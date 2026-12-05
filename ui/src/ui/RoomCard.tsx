@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { errText } from "../api";
-import { prettyCode, room, useRoom } from "../room";
+import { errText, loaderName, sizeText, type Instance } from "../api";
+import { prettyCode, room, useRoom, type BuildOffer, type CopyGroup } from "../room";
 import { t } from "../i18n";
-import { useDialog } from "./Dialog";
+import { Modal, useDialog } from "./Dialog";
 
-/** «Игра с друзьями»: комната по коду, в одной сети или через интернет. */
-export function RoomCard() {
+/** «Игра с друзьями»: комната по коду, в одной сети или через интернет. `instance` — сборка,
+ *  которую гости смогут скопировать; `onCopied` — открыть скопированную сборку. */
+export function RoomCard({ instance, onCopied }: { instance?: string; onCopied?: (i: Instance) => void }) {
   const r = useRoom();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
   const dialog = useDialog();
   const renew = async () => {
     if (await dialog.confirm({ title: t("Сменить код комнаты?"), body: t("Старый код перестанет работать, друзьям нужно будет дать новый."), confirm: t("Сменить код") })) run(room.newCode);
@@ -23,7 +25,7 @@ export function RoomCard() {
       <h2>{t("Игра с друзьями")}</h2>
       {r.role === "none" && (
         <div className="row">
-          <button className="btn pri" onClick={() => run(room.create)}>{t("Создать комнату")}</button>
+          <button className="btn pri" onClick={() => run(() => room.create(instance))}>{t("Создать комнату")}</button>
           <span className="muted">{t("или")}</span>
           <input className="field mono roomcode" maxLength={14} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" aria-label={t("Код комнаты")}
             onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) run(() => room.join(code)); }} />
@@ -43,6 +45,7 @@ export function RoomCard() {
               ? (r.guests ? t("Мир «{0}» открыт, друзей в комнате: {1}", r.world, r.guests) : t("Мир «{0}» открыт, друзья могут заходить", r.world))
               : t("Отправьте код друзьям и откройте мир в игре: Esc, «Открыть для сети».")}
           </p>
+          {instance && <p className="muted small">{t("Друзья в комнате могут скопировать эту сборку: моды, ресурспаки и шейдеры.")}</p>}
           {r.internet === true && <p className="muted small">{t("По этому коду зайдут и друзья из другой сети, через интернет.")}</p>}
           {r.internet === false && <p className="muted small">{t("Через интернет комната сейчас недоступна, зайти можно только из этой же сети.")}</p>}
         </>
@@ -51,6 +54,7 @@ export function RoomCard() {
         <>
           <div className="row">
             <span className="roomcode big mono">{prettyCode(r.code)}</span>
+            <button className="btn" onClick={() => setCopying(true)}>{t("Скопировать сборку")}</button>
             <button className="btn" onClick={() => run(room.leave)}>{t("Выйти из комнаты")}</button>
           </div>
           <p className="roomstate">
@@ -60,6 +64,61 @@ export function RoomCard() {
         </>
       )}
       {err && <div className="alert err"><span>{err}</span></div>}
+      {copying && r.role === "guest" && <CopyBuild code={r.code} onClose={() => setCopying(false)} onDone={(i) => { setCopying(false); onCopied?.(i); }} />}
     </section>
+  );
+}
+
+const GROUPS: { group: CopyGroup; label: string }[] = [
+  { group: "config", label: "Настройки модов (config)" },
+  { group: "servers", label: "Список серверов" },
+  { group: "scripts", label: "Скрипты KubeJS и настройки по умолчанию" },
+];
+
+/** «Скопировать сборку»: что за сборка у хозяина и что взять кроме модов. */
+function CopyBuild({ code, onClose, onDone }: { code: string; onClose: () => void; onDone: (i: Instance) => void }) {
+  const dialog = useDialog();
+  const [offer, setOffer] = useState<BuildOffer | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [off, setOff] = useState<CopyGroup[]>([]);
+  useEffect(() => { room.offer(code).then(setOffer).catch((e) => setError(errText(e))); }, [code]);
+  const start = async () => {
+    if (!offer) return;
+    setBusy(true); setError("");
+    try {
+      const r = await room.copy(code, offer.groups.map((g) => g.group).filter((g) => !off.includes(g)));
+      if (r.blocked.length) await dialog.alert(t("Часть файлов не поставлена"), t("В этих файлах найдено заражение, они удалены: {0}", r.blocked.join(", ")));
+      if (r.missing.length) await dialog.alert(t("Скопировано не всё"), t("Не удалось получить: {0}", r.missing.join(", ")));
+      onDone(r.instance);
+    } catch (e) { setError(errText(e)); setBusy(false); }
+  };
+  return (
+    <Modal title={t("Скопировать сборку")} onClose={() => { if (!busy) onClose(); }}>
+      {!offer && !error && <p><span className="spinner" /> {t("Узнаём, что за сборка у хозяина…")}</p>}
+      {offer && <>
+        <p><b>{offer.name}</b> · Minecraft {offer.game_version}, {loaderName[offer.loader]}{offer.loader_version ? ` ${offer.loader_version}` : ""}</p>
+        <label className="check">
+          <input type="checkbox" checked disabled />
+          <span>{t("Моды, ресурспаки и шейдеры")} <span className="muted small">{t("модов: {0}, ресурспаков: {1}, шейдеров: {2} · {3}", offer.mods, offer.resourcepacks, offer.shaders, sizeText(offer.size))}</span></span>
+        </label>
+        {GROUPS.map(({ group, label }) => {
+          const g = offer.groups.find((x) => x.group === group);
+          if (!g) return null;
+          return (
+            <label key={group} className="check">
+              <input type="checkbox" disabled={busy} checked={!off.includes(group)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== group) : [...off, group])} />
+              <span>{t(label)} <span className="muted small">{t("файлов: {0} · {1}", g.files, sizeText(g.size))}</span></span>
+            </label>
+          );
+        })}
+        <p className="muted small">{t("Порядок ресурспаков будет как у хозяина. Память, Java и размер окна останутся вашими.")}</p>
+      </>}
+      {error && <div className="alert err"><span>{error}</span></div>}
+      <div className="acts">
+        <button className="btn" disabled={busy} onClick={onClose}>{t("Отмена")}</button>
+        <button className="btn pri" disabled={!offer || busy} onClick={start}>{busy ? <><span className="spinner" /> {t("Копируем…")}</> : t("Скопировать")}</button>
+      </div>
+    </Modal>
   );
 }
