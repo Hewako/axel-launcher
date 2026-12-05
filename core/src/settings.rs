@@ -172,11 +172,44 @@ pub fn jvm_arg_forbidden(a: &str) -> Option<&'static str> {
         Some("агенты подключает только лаунчер (authlib-injector для Ely.by)")
     } else if a.starts_with("-XX:OnError") || a.starts_with("-XX:OnOutOfMemoryError") {
         Some("этот аргумент запускает команду, для своих команд есть «Команды до и после запуска»")
-    } else if a.starts_with("-Xbootclasspath") {
+    } else if a.starts_with("-Xbootclasspath") || a.starts_with("-Djava.system.class.loader") {
         Some("подмена системных классов Java запрещена")
+    } else if a.starts_with('@') || a.starts_with("-XX:Flags") || a.starts_with("-XX:VMOptionsFile")
+    {
+        // Java читает из такого файла любые аргументы, в том числе запрещённые выше.
+        Some("аргументы из файла не принимаются, впишите их сами")
     } else {
         None
     }
+}
+
+/// Итоговые настройки перед запуском: то же, что `validate`, но для значений из всех слоёв
+/// (сборка, модпак, общие). Туда могли попасть значения в обход интерфейса: импорт чужого
+/// инстанса, ручная правка файла. Плюс память не больше, чем есть у компьютера.
+pub fn check_resolved(r: &ResolvedLaunch, total_mb: Option<u64>) -> Result<()> {
+    let o = LaunchOverrides {
+        max_memory_mb: Some(r.max_memory_mb.value),
+        min_memory_mb: Some(r.min_memory_mb.value),
+        java_path: None,
+        jvm_args: Some(r.jvm_args.value.clone()),
+        resolution: r.resolution.value,
+        game_args: Some(r.game_args.value.clone()),
+        env: Some(r.env.value.clone()),
+    };
+    validate(&o).map_err(|e| {
+        Error::invalid(format!(
+            "{e}. Исправьте на вкладке «Игра → Запуск и память» или в «Настройках»"
+        ))
+    })?;
+    if let Some(total) = total_mb
+        && u64::from(r.max_memory_mb.value) > total
+    {
+        return Err(Error::invalid(format!(
+            "Игре отдано {} МБ памяти, а у компьютера всего {total} МБ. Уменьшите память на вкладке «Игра → Запуск и память»",
+            r.max_memory_mb.value
+        )));
+    }
+    Ok(())
 }
 
 /// Объём ОЗУ компьютера, МБ: macOS — sysctl, Linux — /proc/meminfo, Windows — PowerShell
@@ -337,6 +370,11 @@ pub fn validate(o: &LaunchOverrides) -> Result<()> {
     {
         return Err(Error::invalid("Разрешение окна меньше 320×240"));
     }
+    if let Some((w, h)) = o.resolution
+        && (w > 16_384 || h > 16_384)
+    {
+        return Err(Error::invalid("Разрешение окна больше 16384×16384"));
+    }
     Ok(())
 }
 
@@ -487,6 +525,66 @@ impl GlobalSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn args_read_from_files_are_forbidden() {
+        for a in [
+            "@/tmp/args.txt",
+            "@config/args",
+            "-XX:Flags=/tmp/f",
+            "-XX:VMOptionsFile=/tmp/v",
+            "-Djava.system.class.loader=evil.Loader",
+        ] {
+            assert!(jvm_arg_forbidden(a).is_some(), "{a}");
+        }
+        assert!(jvm_arg_forbidden("-XX:+UseG1GC").is_none());
+        assert!(jvm_arg_forbidden("-Dfml.ignorePatchDiscrepancies=true").is_none());
+    }
+
+    #[test]
+    fn launch_rejects_values_that_bypassed_the_interface() {
+        let ok = LaunchOverrides::default();
+        let with = |o: LaunchOverrides| check_resolved(&resolve(&o, &ok, &ok), Some(16_384));
+        assert!(with(LaunchOverrides::default()).is_ok());
+        for bad in [
+            LaunchOverrides {
+                max_memory_mb: Some(0),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                max_memory_mb: Some(u32::MAX),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                max_memory_mb: Some(32_768),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                resolution: Some((0, 0)),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                resolution: Some((100_000, 100_000)),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                game_args: Some(vec!["--username".into(), "Hacker".into()]),
+                ..Default::default()
+            },
+            LaunchOverrides {
+                jvm_args: Some(vec!["@/tmp/a".into()]),
+                ..Default::default()
+            },
+        ] {
+            assert!(with(bad.clone()).is_err(), "{bad:?}");
+        }
+        // 32 ГБ при 16 ГБ ОЗУ — нельзя; если ОЗУ неизвестно — только общие границы.
+        let big = LaunchOverrides {
+            max_memory_mb: Some(32_768),
+            ..Default::default()
+        };
+        assert!(check_resolved(&resolve(&big, &ok, &ok), None).is_ok());
+    }
 
     #[test]
     fn pack_memory_fits_the_computer() {

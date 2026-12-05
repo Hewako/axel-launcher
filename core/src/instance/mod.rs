@@ -248,8 +248,13 @@ impl InstanceStore {
         let path = dir.join("instance.toml");
         match std::fs::read_to_string(&path) {
             Ok(text) => {
-                let mut inst: Instance = toml::from_str(&text)
-                    .map_err(|e| Error::parse(format!("{}", path.display()), e))?;
+                // Подробности разбора TOML игроку ни к чему: говорим, какой файл и что делать.
+                let mut inst: Instance = toml::from_str(&text).map_err(|_| {
+                    Error::invalid(format!(
+                        "Файл настроек сборки повреждён: {}. Верните сборку из «Истории» или удалите её",
+                        path.display()
+                    ))
+                })?;
                 // ID — это имя папки; содержимое файла его не переопределяет.
                 inst.id = id.to_string();
                 Ok(inst)
@@ -333,13 +338,8 @@ impl InstanceStore {
         loader: LoaderKind,
         loader_version: Option<String>,
     ) -> Result<Instance> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(Error::invalid("Название сборки не может быть пустым"));
-        }
-        if name.chars().count() > 64 {
-            return Err(Error::invalid("Название сборки длиннее 64 символов"));
-        }
+        let name = clean_name(name)?;
+        let name = name.as_str();
         crate::metadata::file_safe(game_version)?;
         if !loader.supports(game_version) {
             return Err(Error::invalid(format!(
@@ -347,12 +347,10 @@ impl InstanceStore {
                 loader.display()
             )));
         }
-        let base = slugify(name);
-        if base.is_empty() {
-            return Err(Error::invalid(
-                "Из имени не получилось имя папки: используйте буквы или цифры",
-            ));
-        }
+        // Название из одних эмодзи или знаков: папке нужно имя — берём общее.
+        let base = Some(slugify(name))
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(|| "build".into());
         let mut id = base.clone();
         let mut n = 2;
         // id, под которым в хранилище остались миры удалённой сборки, не занимаем: иначе новая
@@ -430,6 +428,23 @@ pub fn validate_id(id: &str) -> Result<()> {
     }
 }
 
+/// Название сборки для показа: управляющие символы (табуляция, перевод строки) — пробелами,
+/// повторные пробелы — одним, не длиннее 64 символов (название из модпака бывает любым).
+pub fn clean_name(name: &str) -> Result<String> {
+    let mut out = String::new();
+    for c in name.chars().map(|c| if c.is_control() { ' ' } else { c }) {
+        if !(c == ' ' && (out.is_empty() || out.ends_with(' '))) {
+            out.push(c);
+        }
+    }
+    let out: String = out.trim_end().chars().take(64).collect();
+    let out = out.trim_end().to_string();
+    if out.is_empty() {
+        return Err(Error::invalid("Название сборки не может быть пустым"));
+    }
+    Ok(out)
+}
+
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
     let mut prev_dash = false;
@@ -468,6 +483,28 @@ mod tests {
         let root = std::env::temp_dir().join(format!("axel-inst-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         (InstanceStore::new(DataDir::open(&root).unwrap()), root)
+    }
+
+    #[test]
+    fn names_are_cleaned_and_emoji_names_get_a_folder() {
+        assert_eq!(
+            clean_name("  tab\there\nnew  line ").unwrap(),
+            "tab here new line"
+        );
+        assert_eq!(clean_name(&"Я".repeat(300)).unwrap().chars().count(), 64);
+        assert!(clean_name(" \t\n ").is_err());
+        let root = std::env::temp_dir().join(format!("axel-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = InstanceStore::new(DataDir::open(&root).unwrap());
+        let a = store
+            .create("😀🔥", "1.20.1", LoaderKind::Vanilla, None)
+            .unwrap();
+        assert_eq!((a.id.as_str(), a.name.as_str()), ("build", "😀🔥"));
+        let b = store
+            .create("🎮", "1.20.1", LoaderKind::Vanilla, None)
+            .unwrap();
+        assert_eq!(b.id, "build-2");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

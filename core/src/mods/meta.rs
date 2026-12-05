@@ -62,11 +62,37 @@ pub struct ModMeta {
     pub nested: Vec<ModMeta>,
 }
 
+/// Описания модов больше 1 МБ не бывают: больше — повреждённый или вредный файл
+/// (сжатая «бомба» в 400 КБ разворачивается в сотни мегабайт).
+const META_MAX: u64 = 1024 * 1024;
+/// Вложенный JAR (jar-in-jar) не больше 64 МБ.
+const NESTED_MAX: u64 = 64 * 1024 * 1024;
+
+/// Прочитать не больше `max` байт; больше — `None` (содержимому не верим).
+pub(crate) fn read_limited<R: Read>(r: R, max: u64) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    r.take(max + 1).read_to_end(&mut buf).ok()?;
+    (buf.len() as u64 <= max).then_some(buf)
+}
+
 fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<String> {
-    let mut e = zip.by_name(name).ok()?;
-    let mut s = String::new();
-    e.read_to_string(&mut s).ok()?;
-    Some(s)
+    let e = zip.by_name(name).ok()?;
+    String::from_utf8(read_limited(e, META_MAX)?).ok()
+}
+
+/// Обрезать строку до `n` символов (название мода из файла может быть любой длины).
+fn clip(s: &mut String, n: usize) {
+    if let Some((i, _)) = s.char_indices().nth(n) {
+        s.truncate(i);
+        s.push('…');
+    }
+}
+
+fn tidy(m: &mut ModMeta) {
+    clip(&mut m.name, 100);
+    clip(&mut m.version, 64);
+    clip(&mut m.id, 64);
+    m.nested.iter_mut().for_each(tidy);
 }
 
 /// Прочитать метаданные JAR. `Ok(vec![])` — это не мод известного формата (или библиотека).
@@ -109,6 +135,7 @@ pub fn read_jar(path: &Path) -> Result<Vec<ModMeta>> {
             out.extend(parse_mods_toml(&text, loader, manifest_version.as_deref()));
         }
     }
+    out.iter_mut().for_each(tidy);
     Ok(out)
 }
 
@@ -214,18 +241,16 @@ fn nested_fabric(zip: &mut zip::ZipArchive<std::fs::File>, text: &str) -> Vec<Mo
         let Ok(mut e) = zip.by_name(&r.file) else {
             continue;
         };
-        let mut buf = Vec::new();
-        if e.read_to_end(&mut buf).is_err() {
+        let Some(buf) = read_limited(&mut e, NESTED_MAX) else {
             continue;
-        }
+        };
         let Ok(mut inner) = zip::ZipArchive::new(std::io::Cursor::new(buf)) else {
             continue;
         };
-        let Ok(mut f) = inner.by_name("fabric.mod.json") else {
+        let Ok(f) = inner.by_name("fabric.mod.json") else {
             continue;
         };
-        let mut s = String::new();
-        if f.read_to_string(&mut s).is_ok()
+        if let Some(s) = read_limited(f, META_MAX).and_then(|b| String::from_utf8(b).ok())
             && let Some(m) = parse_fabric(&s)
         {
             out.push(m);
@@ -497,6 +522,31 @@ pub(crate) mod tests {
             w.write_all(data).unwrap();
         }
         w.finish().unwrap();
+    }
+
+    #[test]
+    fn metadata_bomb_is_not_read_and_long_names_are_clipped() {
+        let d = std::env::temp_dir().join(format!("axel-metabomb-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let bomb = d.join("bomb.jar");
+        let name = "A".repeat(2 * 1024 * 1024);
+        let json = format!(r#"{{"id":"bomb","version":"1","name":"{name}"}}"#);
+        make_jar(&bomb, &[("fabric.mod.json", json.as_bytes())]);
+        assert!(
+            read_jar(&bomb).unwrap().is_empty(),
+            "описание больше 1 МБ не читается"
+        );
+        let long = d.join("long.jar");
+        let json = format!(
+            r#"{{"id":"long","version":"{}","name":"{}"}}"#,
+            "9".repeat(500),
+            "Б".repeat(500)
+        );
+        make_jar(&long, &[("fabric.mod.json", json.as_bytes())]);
+        let m = &read_jar(&long).unwrap()[0];
+        assert_eq!(m.name.chars().count(), 101);
+        assert_eq!(m.version.chars().count(), 65);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

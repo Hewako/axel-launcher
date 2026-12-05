@@ -30,6 +30,29 @@ function Row({ label, hint, extra, reset, children }: { label: string; hint?: st
   );
 }
 
+/** Память по умолчанию: сохраняется при уходе с поля и только в границах 512–262144 МБ,
+ *  а не на каждой набранной цифре («4», «40» ядро бы отклонило). */
+function MemoryField({ value, onCommit }: { value?: number; onCommit: (mb: number | undefined) => void }) {
+  const [text, setText] = useState(value?.toString() ?? "");
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setText(value?.toString() ?? ""); setBad(false); }, [value]);
+  const commit = () => {
+    if (!text.trim()) { setBad(false); onCommit(undefined); return; }
+    const mb = Number(text);
+    const ok = Number.isInteger(mb) && mb >= 512 && mb <= 262_144;
+    setBad(!ok);
+    if (ok) onCommit(mb);
+  };
+  return (
+    <span className="stack tight">
+      <input className="field" type="number" min={512} max={262144} step={512} placeholder="4096" value={text} aria-invalid={bad}
+        aria-label={t("Память по умолчанию")} onChange={(e) => setText(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+      {bad && <span className="small" style={{ color: "var(--err)" }}>{t("От 512 до 262144 МБ")}</span>}
+    </span>
+  );
+}
+
 /** Раздел: при поиске показывается с названием, без совпадений прячется. */
 function Group({ name, children }: { name: string; children: React.ReactNode }) {
   const q = useContext(Query);
@@ -128,8 +151,7 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         </Row>
         <Row label={t("Память по умолчанию")} hint={t("для сборок без своего значения")} extra={<span className="muted small">{t("МБ")}</span>}
           reset={d && s.launch.max_memory_mb !== d.launch.max_memory_mb ? () => setS({ ...s, launch: { ...s.launch, max_memory_mb: d.launch.max_memory_mb, min_memory_mb: undefined } }) : undefined}>
-          <input className="field" type="number" min={1024} step={512} placeholder="4096" value={s.launch.max_memory_mb ?? ""}
-            onChange={(e) => setS({ ...s, launch: { ...s.launch, max_memory_mb: e.target.value ? Number(e.target.value) : undefined, min_memory_mb: undefined } })} />
+          <MemoryField value={s.launch.max_memory_mb} onCommit={(mb) => setS({ ...s, launch: { ...s.launch, max_memory_mb: mb, min_memory_mb: undefined } })} />
         </Row>
         <Row label={t("Сообщать о новой версии Axel'")} hint={t("проверка на GitHub при запуске, скачивание только по вашему нажатию")} reset={reset("check_launcher_updates")}>
           <label className="row"><input type="checkbox" checked={s.check_launcher_updates} onChange={(e) => setS({ ...s, check_launcher_updates: e.target.checked })} /></label>

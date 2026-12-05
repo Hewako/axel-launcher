@@ -170,7 +170,11 @@ pub fn import_mmc(store: &InstanceStore, dir: &Path) -> Result<ImportResult> {
             notes.push(format!("Скопировано файлов: {n} (оригинал не изменён)"));
         }
         if cfg.get("OverrideMemory").is_some_and(|v| v == "true") {
-            inst.settings.max_memory_mb = cfg.get("MaxMemAlloc").and_then(|v| v.parse().ok());
+            // Память вне границ лаунчера (0, «миллион») не переносим: возьмётся по умолчанию.
+            inst.settings.max_memory_mb = cfg
+                .get("MaxMemAlloc")
+                .and_then(|v| v.parse().ok())
+                .filter(|m| (512..=262_144).contains(m));
         }
         if cfg.get("OverrideJavaArgs").is_some_and(|v| v == "true") {
             let args: Vec<String> = cfg
@@ -285,6 +289,11 @@ fn loader_from_deps(
         (LoaderKind::NeoForge, Some(v.clone()))
     } else if let Some(v) = deps.get("forge") {
         (LoaderKind::Forge, Some(v.clone()))
+    } else if let Some(other) = deps.keys().find(|k| k.as_str() != "minecraft") {
+        // Загрузчик, которого Axel' не знает: без него моды модпака не заработают.
+        return Err(Error::invalid(format!(
+            "Модпак сделан для загрузчика «{other}», Axel' его пока не поддерживает"
+        )));
     } else {
         (LoaderKind::Vanilla, None)
     };
@@ -364,13 +373,21 @@ fn read_zip_entry(zip_path: &Path, name: &str) -> Result<String> {
     let file = std::fs::File::open(zip_path).at(zip_path)?;
     let mut zip = zip::ZipArchive::new(file)
         .map_err(|_| Error::invalid("Файл не является архивом модпака"))?;
-    let mut e = zip
+    let e = zip
         .by_name(name)
         .map_err(|_| Error::invalid(format!("В архиве нет {name}")))?;
-    let mut s = String::new();
-    e.read_to_string(&mut s).at(zip_path)?;
-    Ok(s)
+    // Индексы и конфиги — килобайты; больше 50 МБ — повреждённый или вредный архив
+    // (сжатая «бомба» разворачивается в гигабайты и съедает память).
+    let bytes = crate::mods::meta::read_limited(e, ZIP_TEXT_MAX).ok_or_else(|| {
+        Error::invalid(format!(
+            "{name} в модпаке слишком большой: модпак повреждён"
+        ))
+    })?;
+    String::from_utf8(bytes).map_err(|e| Error::parse(name, e))
 }
+
+/// Текстовый файл из архива модпака (индекс, манифест, конфиг) не больше 50 МБ.
+const ZIP_TEXT_MAX: u64 = 50 * 1024 * 1024;
 
 fn read_index(path: &Path) -> Result<MrIndex> {
     let index: MrIndex = serde_json::from_str(&read_zip_entry(path, "modrinth.index.json")?)
@@ -1448,6 +1465,25 @@ mod tests {
             r#"{{"formatVersion":1,"game":"minecraft","name":"Пак","versionId":"{version}","files":[{}],"dependencies":{{"minecraft":"26.3","fabric-loader":"0.19.5"}}}}"#,
             files.join(",")
         )
+    }
+
+    #[test]
+    fn unknown_loader_and_huge_index_are_refused() {
+        let (_s, root) = store("mrbad");
+        std::fs::create_dir_all(&root).unwrap();
+        let p = root.join("weird.mrpack");
+        mrpack(
+            &p,
+            r#"{"formatVersion":1,"game":"minecraft","name":"W","versionId":"1","files":[],"dependencies":{"minecraft":"1.20.1","weird-loader":"1"}}"#,
+            &[],
+        );
+        let err = preview_mrpack(&p).unwrap_err().to_string();
+        assert!(err.contains("weird-loader"), "{err}");
+        let big = root.join("big.mrpack");
+        mrpack(&big, &format!("{{{}}}", " ".repeat(51 * 1024 * 1024)), &[]);
+        let err = preview_mrpack(&big).unwrap_err().to_string();
+        assert!(err.contains("слишком большой"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

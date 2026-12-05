@@ -303,11 +303,7 @@ fn update_instance(
     let store = InstanceStore::new(state.data.clone());
     let mut inst = store.get(&id).map_err(err)?;
     if let Some(n) = name {
-        let n = n.trim();
-        if n.is_empty() {
-            return Err("Название сборки не может быть пустым".into());
-        }
-        inst.name = n.to_string();
+        inst.name = axel_core::instance::clean_name(&n).map_err(err)?;
     }
     if let Some(s) = settings {
         inst.settings = s;

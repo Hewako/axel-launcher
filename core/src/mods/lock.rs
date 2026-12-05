@@ -61,12 +61,26 @@ impl PackLock {
         instance_dir.join("pack.lock")
     }
 
+    /// Прочитать. Испорченный файл (сбой диска, выключили питание) не ломает «Моды» и запуск:
+    /// он сохраняется рядом как `pack.lock.broken-…`, а сборка работает так, будто источники
+    /// модов не записаны (моды на месте, только обновления по ним не проверяются).
     pub fn load(instance_dir: &Path) -> Result<Self> {
         let path = Self::path(instance_dir);
-        match std::fs::read_to_string(&path) {
-            Ok(t) => toml::from_str(&t).map_err(|e| Error::parse("pack.lock", e)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(Error::io(&path, e)),
+        let text = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(Error::io(&path, e)),
+        };
+        match std::str::from_utf8(&text)
+            .ok()
+            .and_then(|t| toml::from_str(t).ok())
+        {
+            Some(lock) => Ok(lock),
+            None => {
+                let aside = crate::paths::unique_sibling(&path, "broken");
+                let _ = std::fs::rename(&path, aside);
+                Ok(Self::default())
+            }
         }
     }
 
@@ -103,6 +117,27 @@ impl PackLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broken_lock_is_set_aside_not_fatal() {
+        let d = std::env::temp_dir().join(format!("axel-lock-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for junk in [&b"garbage{"[..], &b"\xff\xfe\x00"[..]] {
+            std::fs::write(PackLock::path(&d), junk).unwrap();
+            assert!(PackLock::load(&d).unwrap().files.is_empty());
+            assert!(!PackLock::path(&d).exists(), "битый файл убран с дороги");
+        }
+        let aside = std::fs::read_dir(&d).unwrap().filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("broken")
+        });
+        assert_eq!(aside.count(), 2, "оба битых файла сохранены рядом");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn roundtrip_and_lookup() {
