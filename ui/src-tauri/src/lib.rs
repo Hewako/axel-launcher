@@ -83,10 +83,28 @@ where
     *state.room.lock().unwrap() = Some(handle);
 }
 
-/// Создать комнату: вернуть код и ждать, пока хозяин откроет мир для сети.
+/// Закреплённый код хозяина из настроек; нет или испорчен — новый, сохраняется.
+fn host_code(data: &DataDir, renew: bool) -> String {
+    let mut g = GlobalSettings::load(data).unwrap_or_default();
+    match g
+        .room_code
+        .as_deref()
+        .and_then(axel_core::room::normalize_code)
+    {
+        Some(code) if !renew => code,
+        _ => {
+            let code = axel_core::room::new_code();
+            g.room_code = Some(code.clone());
+            let _ = g.save(data);
+            code
+        }
+    }
+}
+
+/// Создать комнату: код закреплён за хозяином, ждём, пока он откроет мир для сети.
 #[tauri::command]
 fn room_create(app: tauri::AppHandle, state: State<AppState>) -> String {
-    let code = axel_core::room::new_code();
+    let code = host_code(&state.data, false);
     let c = code.clone();
     start_room(&app, &state, move |ev| {
         Box::pin(axel_core::room::host(c, ev))
@@ -94,14 +112,44 @@ fn room_create(app: tauri::AppHandle, state: State<AppState>) -> String {
     code
 }
 
-/// Войти в комнату по коду: найти хозяина в сети и показать его мир в «Сетевой игре».
+/// Сменить код комнаты (старый утёк): новый код, комната перезапускается с ним.
+#[tauri::command]
+fn room_new_code(app: tauri::AppHandle, state: State<AppState>) -> String {
+    let code = host_code(&state.data, true);
+    let c = code.clone();
+    start_room(&app, &state, move |ev| {
+        Box::pin(axel_core::room::host(c, ev))
+    });
+    code
+}
+
+/// Последний код комнаты, куда заходили гостем (подставляется в поле).
+#[tauri::command]
+fn room_last_code(state: State<AppState>) -> Option<String> {
+    GlobalSettings::load(&state.data).ok()?.last_room_code
+}
+
+/// Войти в комнату по коду. Хозяина нет — пробуем снова каждые 10 секунд, пока гость не
+/// выйдет сам: так он переподключается, когда хозяин перезапустил игру или лаунчер.
 #[tauri::command]
 fn room_join(app: tauri::AppHandle, state: State<AppState>, code: String) -> CmdResult<String> {
     let code = axel_core::room::normalize_code(&code)
-        .ok_or_else(|| "Код комнаты: 5 букв и цифр, например K7M2Q".to_string())?;
+        .ok_or_else(|| "Код комнаты: 12 букв и цифр, например K7M2-QX4W-BN8T".to_string())?;
+    let mut g = GlobalSettings::load(&state.data).unwrap_or_default();
+    g.last_room_code = Some(code.clone());
+    let _ = g.save(&state.data);
     let c = code.clone();
     start_room(&app, &state, move |ev| {
-        Box::pin(axel_core::room::join(c, ev))
+        Box::pin(async move {
+            loop {
+                if let Err(e) = axel_core::room::join(c.clone(), ev.clone()).await {
+                    ev(axel_core::room::RoomEvent::Lost {
+                        reason: e.to_string(),
+                    });
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            }
+        })
     });
     Ok(code)
 }
@@ -2425,6 +2473,8 @@ pub fn run() {
             main_window,
             app_info,
             room_create,
+            room_new_code,
+            room_last_code,
             room_join,
             room_leave,
             list_instances,

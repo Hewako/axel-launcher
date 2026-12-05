@@ -438,6 +438,12 @@ pub struct GlobalSettings {
     /// Канал обновлений: `stable` или `beta` (с предрелизами).
     #[serde(default = "default_channel")]
     pub update_channel: String,
+    /// Код комнаты хозяина: закреплён и не меняется после перезапуска (1.1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_code: Option<String>,
+    /// Последняя комната, куда заходили гостем: код подставляется сам.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_room_code: Option<String>,
 }
 
 fn default_channel() -> String {
@@ -491,6 +497,8 @@ impl Default for GlobalSettings {
             notification_sound: true,
             on_game_start: default_on_game_start(),
             update_channel: default_channel(),
+            room_code: None,
+            last_room_code: None,
         }
     }
 }

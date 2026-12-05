@@ -26,7 +26,9 @@ const LAN_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 2, 60);
 const LAN_PORT: u16 = 4445;
 /// Без 0/O и 1/I, чтобы код не путали при диктовке.
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-pub const CODE_LEN: usize = 5;
+/// Длина кода комнаты: 12 знаков из 32 — 60 бит, перебором не подобрать даже для кода,
+/// закреплённого за хозяином навсегда (решение владельца 05.12.2026, раньше было 5).
+pub const CODE_LEN: usize = 12;
 const PROTO: &str = "AXEL-ROOM 1";
 /// Протокол комнат через интернет (ALPN). Первый байт потока: `?` — что за мир, `>` — проход к игре.
 const ALPN: &[u8] = b"axel/room/1";
@@ -35,7 +37,7 @@ const LAN_WAIT: Duration = Duration::from_secs(4);
 /// Сколько гость ждёт соединения через интернет.
 const NET_WAIT: Duration = Duration::from_secs(25);
 
-/// Случайный код комнаты, например `K7M2Q`.
+/// Случайный код комнаты, например `K7M2QX4WBN8T`.
 pub fn new_code() -> String {
     let mut rng = rand::thread_rng();
     (0..CODE_LEN)
@@ -51,6 +53,15 @@ pub fn normalize_code(input: &str) -> Option<String> {
         .collect::<String>()
         .to_ascii_uppercase();
     (code.len() == CODE_LEN && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(code)
+}
+
+/// Код для показа и для текста приглашения: группами по 4, `K7M2-QX4W-BN8T`.
+pub fn pretty_code(code: &str) -> String {
+    code.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// Объявление мира в формате Minecraft.
@@ -132,6 +143,8 @@ pub enum RoomEvent {
         /// Связь через интернет, а не в одной сети.
         internet: bool,
     },
+    /// Гость: хозяина сейчас нет (мир закрыт, Axel' хозяина выключен) — пробуем снова сами.
+    Lost { reason: String },
 }
 
 pub type EventFn = Arc<dyn Fn(RoomEvent) + Send + Sync>;
@@ -606,10 +619,25 @@ mod tests {
 
     #[test]
     fn typed_codes_are_normalized() {
-        assert_eq!(normalize_code(" k7m2q ").as_deref(), Some("K7M2Q"));
-        assert_eq!(normalize_code("K7M-2Q").as_deref(), Some("K7M2Q"));
-        assert_eq!(normalize_code("K7M2"), None);
-        assert_eq!(normalize_code("K7M2O"), None, "буквы O в кодах нет");
+        assert_eq!(
+            normalize_code(" k7m2qx4wbn8t ").as_deref(),
+            Some("K7M2QX4WBN8T")
+        );
+        assert_eq!(
+            normalize_code("K7M2-QX4W-BN8T").as_deref(),
+            Some("K7M2QX4WBN8T")
+        );
+        assert_eq!(
+            normalize_code("K7M2Q"),
+            None,
+            "старый короткий код не подходит"
+        );
+        assert_eq!(
+            normalize_code("K7M2-QX4W-BN8O"),
+            None,
+            "буквы O в кодах нет"
+        );
+        assert_eq!(pretty_code("K7M2QX4WBN8T"), "K7M2-QX4W-BN8T");
     }
 
     #[test]
@@ -627,31 +655,34 @@ mod tests {
     #[test]
     fn room_protocol_round_trip() {
         assert_eq!(
-            parse_query(query("K7M2Q").as_bytes()).as_deref(),
-            Some("K7M2Q")
+            parse_query(query("K7M2QX4WBN8T").as_bytes()).as_deref(),
+            Some("K7M2QX4WBN8T")
         );
         assert_eq!(parse_query(b"AXEL-ROOM 1 ? nope"), None);
-        let r = reply("K7M2Q", Some(&("Мир Васи".to_string(), 51234)));
+        let r = reply("K7M2QX4WBN8T", Some(&("Мир Васи".to_string(), 51234)));
         assert_eq!(
-            parse_reply(r.as_bytes(), "K7M2Q"),
+            parse_reply(r.as_bytes(), "K7M2QX4WBN8T"),
             Some(Answer::Open(51234, "Мир Васи".into()))
         );
         assert_eq!(
-            parse_reply(reply("K7M2Q", None).as_bytes(), "K7M2Q"),
+            parse_reply(reply("K7M2QX4WBN8T", None).as_bytes(), "K7M2QX4WBN8T"),
             Some(Answer::Closed),
             "мир не открыт, это ответ, а не тишина"
         );
-        assert_eq!(parse_reply(r.as_bytes(), "AAAAA"), None, "чужой код");
+        assert_eq!(parse_reply(r.as_bytes(), "AAAAAAAAAAAA"), None, "чужой код");
     }
 
     #[test]
     fn room_key_comes_from_the_code() {
         assert_eq!(
-            room_key("K7M2Q").public(),
-            room_key("K7M2Q").public(),
+            room_key("K7M2QX4WBN8T").public(),
+            room_key("K7M2QX4WBN8T").public(),
             "гость знает адрес хозяина по коду"
         );
-        assert_ne!(room_key("K7M2Q").public(), room_key("K7M2R").public());
+        assert_ne!(
+            room_key("K7M2QX4WBN8T").public(),
+            room_key("K7M2QX4WBN8U").public()
+        );
     }
 
     #[test]

@@ -68,7 +68,7 @@ export const CORE_EN: Record<string, string> = {
   "проход до игры хозяина": "connection to the host's game",
   "проход": "connection",
   "объявление мира": "world announcement",
-  "Код комнаты: 5 букв и цифр, например K7M2Q": "A room code is 5 letters and digits, for example K7M2Q",
+  "Код комнаты: 12 букв и цифр, например K7M2-QX4W-BN8T": "A room code is 12 letters and digits, for example K7M2-QX4W-BN8T",
   "install_profile.json загрузчика": "loader install_profile.json",
   "{0} для Minecraft {1} пока не поддерживается": "{0} for Minecraft {1} is not supported yet",
   "Модпак на {0} для Minecraft {1}, так пока не поддерживается": "A {0} pack for Minecraft {1} — not supported yet",

@@ -78,7 +78,8 @@ mockIPC((cmd, args) => {
       ? { version: "Paper 26.3", protocol: 800, online: 7, max: 50, motd: "Добро пожаловать!\nВыживание с друзьями", latency_ms: 38 }
       : Promise.reject("Сервер не ответил: Connection refused");
     case "servers_save": return null;
-    case "room_create": return "K7M2Q";
+    case "room_create": case "room_new_code": return "K7M2QX4WBN8T";
+    case "room_last_code": return null;
     case "room_join": return String(a.code).toUpperCase();
     case "room_leave": return null;
     case "server_tags": return { "mc.example.org": ["друзья", "выживание"] };
