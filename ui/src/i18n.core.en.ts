@@ -549,4 +549,5 @@ export const CORE_EN: Record<string, string> = {
   "связь оборвалась": "the connection dropped",
   "файл повреждён по дороге": "the file was damaged in transit",
   "Неверный код комнаты": "Invalid room code",
+  "Перед обновлением как у хозяина": "Before updating to match the host",
 };

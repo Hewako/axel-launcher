@@ -12,6 +12,7 @@ export type BuildOffer = {
   mods: number; resourcepacks: number; shaders: number; size: number;
   groups: { group: CopyGroup; files: number; size: number }[];
 };
+export type BuildChanges = { added: number; removed: number; order: boolean };
 export type Copied = { instance: Instance; missing: string[]; blocked: string[] };
 
 type CoreEvent =
@@ -52,6 +53,8 @@ export const room = {
   lastCode: () => invoke<string | null>("room_last_code"),
   offer: (code: string) => invoke<BuildOffer>("room_offer", { code }),
   copy: (code: string, groups: CopyGroup[]) => invoke<Copied>("room_copy", { code, groups }),
+  changes: (code: string, instance: string) => invoke<BuildChanges | null>("room_changes", { code, instance }),
+  update: (code: string, instance: string) => invoke<Copied>("room_update", { code, instance }),
   leave: async () => { await invoke("room_leave"); set({ role: "none" }); },
 };
 

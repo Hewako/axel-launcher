@@ -1495,4 +1495,8 @@ export const EN: Record<string, string> = {
   "Порядок ресурспаков будет как у хозяина. Память, Java и размер окна останутся вашими.": "Resource packs will be in the host's order. Memory, Java and window size stay yours.",
   "Настройки модов (config)": "Mod settings (config)",
   "Скрипты KubeJS и настройки по умолчанию": "KubeJS scripts and default configs",
+  "Хозяин изменил сборку: новых и обновлённых файлов {0}, убранных {1}.": "The host changed the build: {0} new or updated files, {1} removed.",
+  "Порядок ресурспаков тоже другой.": "The resource pack order is different too.",
+  "Обновить как у хозяина": "Update to match the host",
+  "Сборка обновлена как у хозяина. Прежний вариант сохранён в снимках.": "The build now matches the host. The previous version is saved in snapshots.",
 };

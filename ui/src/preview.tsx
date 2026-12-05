@@ -12,7 +12,7 @@ import "./styles.css";
 
 const now = Math.floor(Date.now() / 1000);
 const instances: Instance[] = [
-  { id: "tech", name: "Технология+", game_version: "26.3", loader: "fabric", loader_version: "0.19.5", created_at: now - 864000, favorite: true, group: "С друзьями", color: "#3b7dd8", auth_mode: "microsoft", settings: { max_memory_mb: 6144 }, pack_settings: {}, last_launch: { at: now - 86400, outcome: "success", duration_secs: 8040 } },
+  { id: "tech", name: "Технология+", game_version: "26.3", loader: "fabric", loader_version: "0.19.5", created_at: now - 864000, favorite: true, group: "С друзьями", color: "#3b7dd8", auth_mode: "microsoft", settings: { max_memory_mb: 6144 }, pack_settings: {}, last_launch: { at: now - 86400, outcome: "success", duration_secs: 8040 }, shared_from: { room: "K7M2QX4WBN8T", host_id: "tech" } },
   { id: "shaders", name: "Шейдеры", game_version: "1.21.11", loader: "quilt", loader_version: "0.29.2", created_at: now - 864000, auth_mode: "microsoft", settings: {}, pack_settings: {}, last_launch: { at: now - 3600, outcome: "crashed", exit_code: -1, duration_secs: 31, message: "игра завершилась с кодом -1" } },
   { id: "vanilla", name: "Ванилла 26.3", game_version: "26.3", loader: "vanilla", created_at: now - 864000, auth_mode: "microsoft", settings: {}, pack_settings: {} },
   { id: "old", name: "Хардкор 1.16.5", game_version: "1.16.5", loader: "vanilla", created_at: now - 864000, auth_mode: "microsoft", settings: {}, pack_settings: {}, last_launch: { at: now - 3 * 86400, outcome: "failed_to_start", duration_secs: 0, message: "Нет аккаунта Microsoft. Войдите на экране «Аккаунты»" } },
@@ -83,7 +83,9 @@ mockIPC((cmd, args) => {
     case "room_offer": return { name: "Технология+", game_version: "26.3", loader: "fabric", loader_version: "0.19.5", mods: 87, resourcepacks: 3, shaders: 1, size: 1_480_000_000,
       groups: [{ group: "config", files: 214, size: 3_100_000 }, { group: "servers", files: 1, size: 900 }, { group: "scripts", files: 12, size: 64_000 }] };
     case "room_copy": return { instance: instances[0], missing: [], blocked: [] };
-    case "room_join": return String(a.code).toUpperCase();
+    case "room_join": return String(a.code).toUpperCase().replace(/-/g, "");
+    case "room_changes": return instances.find((i) => i.id === a.instance)?.shared_from?.room === a.code ? { added: 3, removed: 1, order: true } : null;
+    case "room_update": return { instance: instances[0], missing: [], blocked: [] };
     case "room_leave": return null;
     case "server_tags": return { "mc.example.org": ["друзья", "выживание"] };
     case "server_set_tags": return null;

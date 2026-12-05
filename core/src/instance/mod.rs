@@ -105,6 +105,9 @@ pub struct Instance {
     /// Свои команды до/после запуска; выполняются только с подтверждением игрока.
     #[serde(default, skip_serializing_if = "crate::launch::hooks::Hooks::is_empty")]
     pub hooks: crate::launch::hooks::Hooks,
+    /// Копия сборки хозяина комнаты: по ней предлагается «Обновить как у хозяина».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_from: Option<SharedFrom>,
 }
 
 fn format_version() -> u32 {
@@ -122,6 +125,13 @@ struct LegacyProfile {
     mc_version: String,
     #[serde(default)]
     loader: Option<String>,
+}
+
+/// Откуда скопирована сборка: комната (закреплённый код хозяина) и ID сборки у хозяина.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedFrom {
+    pub room: String,
+    pub host_id: String,
 }
 
 /// Сборка, из которой сделан профиль: по ней предлагается обновление.
@@ -302,6 +312,7 @@ impl InstanceStore {
             external_game_dir: None,
             pack: None,
             hooks: Default::default(),
+            shared_from: None,
         };
         self.save(&inst)?;
         Ok(inst)
@@ -386,6 +397,7 @@ impl InstanceStore {
             external_game_dir: None,
             pack: None,
             hooks: Default::default(),
+            shared_from: None,
         };
         self.save(&inst)?;
         crate::worlds::ensure_store(&self.data, &inst.id, &dir.join("game"), false, &inst.name);

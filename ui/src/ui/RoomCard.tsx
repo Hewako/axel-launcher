@@ -1,17 +1,35 @@
 import { useEffect, useState } from "react";
 import { errText, loaderName, sizeText, type Instance } from "../api";
-import { prettyCode, room, useRoom, type BuildOffer, type CopyGroup } from "../room";
+import { prettyCode, room, useRoom, type BuildChanges, type BuildOffer, type CopyGroup } from "../room";
 import { t } from "../i18n";
 import { Modal, useDialog } from "./Dialog";
 
-/** «Игра с друзьями»: комната по коду, в одной сети или через интернет. `instance` — сборка,
- *  которую гости смогут скопировать; `onCopied` — открыть скопированную сборку. */
-export function RoomCard({ instance, onCopied }: { instance?: string; onCopied?: (i: Instance) => void }) {
+/** «Игра с друзьями»: комната по коду, в одной сети или через интернет. `inst` — сборка, которую
+ *  гости смогут скопировать (или копия сборки хозяина у гостя); `onCopied` — открыть копию. */
+export function RoomCard({ inst, onCopied }: { inst?: Instance; onCopied?: (i: Instance) => void }) {
+  const instance = inst?.id;
   const r = useRoom();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [changes, setChanges] = useState<BuildChanges | null>(null);
+  const [updated, setUpdated] = useState(false);
+  // Гость в комнате хозяина, у которого скопирована эта сборка: не изменил ли он её.
+  const sharedCode = r.role === "guest" && inst?.shared_from?.room === r.code ? r.code : "";
+  useEffect(() => {
+    if (!sharedCode || !instance) return;
+    let live = true;
+    room.changes(sharedCode, instance).then((c) => { if (live) setChanges(c); }).catch(() => {});
+    return () => { live = false; };
+  }, [sharedCode, instance]);
+  const update = () => run(async () => {
+    if (!instance) return;
+    const res = await room.update(sharedCode, instance);
+    setChanges(null); setUpdated(true);
+    if (res.blocked.length) await dialog.alert(t("Часть файлов не поставлена"), t("В этих файлах найдено заражение, они удалены: {0}", res.blocked.join(", ")));
+    if (res.missing.length) await dialog.alert(t("Скопировано не всё"), t("Не удалось получить: {0}", res.missing.join(", ")));
+  });
   const dialog = useDialog();
   const renew = async () => {
     if (await dialog.confirm({ title: t("Сменить код комнаты?"), body: t("Старый код перестанет работать, друзьям нужно будет дать новый."), confirm: t("Сменить код") })) run(room.newCode);
@@ -57,6 +75,13 @@ export function RoomCard({ instance, onCopied }: { instance?: string; onCopied?:
             <button className="btn" onClick={() => setCopying(true)}>{t("Скопировать сборку")}</button>
             <button className="btn" onClick={() => run(room.leave)}>{t("Выйти из комнаты")}</button>
           </div>
+          {changes && (
+            <div className="alert info">
+              <span>{t("Хозяин изменил сборку: новых и обновлённых файлов {0}, убранных {1}.", changes.added, changes.removed)}{changes.order ? " " + t("Порядок ресурспаков тоже другой.") : ""}</span>
+              <div className="acts"><button className="btn pri" onClick={update}>{t("Обновить как у хозяина")}</button></div>
+            </div>
+          )}
+          {updated && <p className="muted small">{t("Сборка обновлена как у хозяина. Прежний вариант сохранён в снимках.")}</p>}
           <p className="roomstate">
             {r.lost && !r.world ? <><span className="spinner" /> {t("Хозяина сейчас нет. Подключимся сами, как только он откроет мир.")}</>
               : r.world ? (r.internet ? t("Мир «{0}» ждёт вас в игре: «Сетевая игра». Связь через интернет.", r.world) : t("Мир «{0}» ждёт вас в игре: «Сетевая игра».", r.world)) : <><span className="spinner" /> {t("Ищем комнату в вашей сети и в интернете…")}</>}

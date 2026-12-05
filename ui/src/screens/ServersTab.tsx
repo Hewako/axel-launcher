@@ -80,7 +80,7 @@ export function ServersTab({ inst, running, onCopied }: { inst: Instance; runnin
 
   return (
     <>
-      <RoomCard instance={inst.id} onCopied={onCopied} />
+      <RoomCard inst={inst} onCopied={onCopied} />
       <div className="pagehead" style={{ marginBottom: 14 }}>
         <div>
           <h2 style={{ margin: 0 }}>{t("Серверы")}</h2>

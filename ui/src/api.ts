@@ -72,6 +72,8 @@ export interface Instance {
   external_game_dir?: string;
   pack?: { name: string; version: string; project_id?: string; version_id?: string; channel?: Channel; pinned?: boolean };
   hooks?: Hooks;
+  /** Копия сборки хозяина комнаты. */
+  shared_from?: { room: string; host_id: string };
 }
 export interface Hooks { pre?: string; post_exit?: string; post_crash?: string; wrapper?: string; approved?: string }
 

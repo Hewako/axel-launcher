@@ -172,6 +172,45 @@ async fn room_copy(
         .map_err(err)
 }
 
+/// Изменил ли хозяин комнаты сборку, скопированную у него. `None` — сборка не из этой комнаты.
+#[tauri::command]
+async fn room_changes(
+    state: State<'_, AppState>,
+    code: String,
+    instance: String,
+) -> CmdResult<Option<axel_core::share::Changes>> {
+    let store = InstanceStore::new(state.data.clone());
+    let code = axel_core::room::normalize_code(&code).ok_or("Неверный код комнаты")?;
+    let inst = store.get(&instance).map_err(err)?;
+    if inst.shared_from.as_ref().map(|s| s.room.as_str()) != Some(code.as_str()) {
+        return Ok(None);
+    }
+    let remote = axel_core::room::locate(&code).await.map_err(err)?;
+    let offer = axel_core::share::fetch_offer(&remote, &code)
+        .await
+        .map_err(err)?;
+    let ch = axel_core::share::changes(&store, &instance, &offer).map_err(err)?;
+    Ok(ch.any().then_some(ch))
+}
+
+/// «Обновить как у хозяина»: снимок, затем моды, ресурспаки и шейдеры как у хозяина.
+#[tauri::command]
+async fn room_update(
+    state: State<'_, AppState>,
+    code: String,
+    instance: String,
+) -> CmdResult<axel_core::share::Copied> {
+    let store = InstanceStore::new(state.data.clone());
+    let code = axel_core::room::normalize_code(&code).ok_or("Неверный код комнаты")?;
+    let remote = axel_core::room::locate(&code).await.map_err(err)?;
+    let offer = axel_core::share::fetch_offer(&remote, &code)
+        .await
+        .map_err(err)?;
+    axel_core::share::update(&store, &instance, &remote, &code, &offer, &Cancel::new())
+        .await
+        .map_err(err)
+}
+
 /// Последний код комнаты, куда заходили гостем (подставляется в поле).
 #[tauri::command]
 fn room_last_code(state: State<AppState>) -> Option<String> {
@@ -2525,6 +2564,8 @@ pub fn run() {
             room_new_code,
             room_offer,
             room_copy,
+            room_changes,
+            room_update,
             room_last_code,
             room_join,
             room_leave,

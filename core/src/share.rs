@@ -443,12 +443,17 @@ pub async fn copy(
     groups: &[Group],
     cancel: &Cancel,
 ) -> Result<Copied> {
-    let inst = store.create(
+    let mut inst = store.create(
         &offer.name,
         &offer.game_version,
         offer.loader,
         offer.loader_version.clone(),
     )?;
+    inst.shared_from = Some(crate::instance::SharedFrom {
+        room: code.to_string(),
+        host_id: offer.host_id.clone(),
+    });
+    store.save(&inst)?;
     match fill(store, &inst, remote, code, offer, groups, cancel).await {
         Ok((missing, blocked)) => {
             let _ = history::record(store, &inst.id);
@@ -481,7 +486,7 @@ async fn fill(
     crate::worlds::ensure_store(data, &inst.id, &game, false, &inst.name);
     let (mut missing, mut blocked) = (Vec::new(), Vec::new());
     let mut tasks = Vec::new();
-    let mut lock = PackLock::default();
+    let mut lock = PackLock::load(&store.dir(&inst.id)?).unwrap_or_default();
     let mut from_host: Vec<(&RecipeFile, PathBuf)> = Vec::new();
     for f in &offer.files {
         let Some(dest) = content_path(&game, &f.path).filter(|_| is_sha1(&f.sha1)) else {
@@ -490,6 +495,10 @@ async fn fill(
         };
         if f.size > MAX_FILE {
             missing.push(file_title(&f.path));
+            continue;
+        }
+        // Уже есть (при обновлении): несовпадающие файлы удалены до этого.
+        if dest.is_file() {
             continue;
         }
         let src = f
@@ -554,16 +563,125 @@ async fn fill(
             missing.push(e.path.clone());
         }
     }
-    // Порядок ресурспаков: в options.txt гостя только эта строка, остальное игра заполнит сама.
-    if let Some(rp) = offer
-        .resource_packs
-        .as_deref()
-        .filter(|v| v.len() < 64 * 1024 && !v.contains(['\n', '\r']))
-    {
-        let path = game.join("options.txt");
-        crate::paths::write_atomic(&path, format!("resourcePacks:{rp}\n").as_bytes())?;
+    if let Some(rp) = &offer.resource_packs {
+        set_resource_packs(&game, rp)?;
     }
     Ok((missing, blocked))
+}
+
+/// Порядок ресурспаков как у хозяина: в options.txt гостя меняется только строка
+/// `resourcePacks`, остальные настройки игры не трогаются.
+fn set_resource_packs(game: &Path, value: &str) -> Result<()> {
+    if value.len() >= 64 * 1024 || value.contains(['\n', '\r']) {
+        return Ok(());
+    }
+    let path = game.join("options.txt");
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let line = format!("resourcePacks:{value}");
+    let mut found = false;
+    let mut out: Vec<String> = old
+        .lines()
+        .map(|l| {
+            if l.starts_with("resourcePacks:") {
+                found = true;
+                line.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        out.push(line);
+    }
+    crate::paths::write_atomic(&path, (out.join("\n") + "\n").as_bytes())
+}
+
+/// Чем сборка гостя отличается от сборки хозяина.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Changes {
+    /// Новые или другие версии файлов у хозяина.
+    pub added: usize,
+    /// Файлы, которых у хозяина больше нет.
+    pub removed: usize,
+    /// Другой порядок ресурспаков.
+    pub order: bool,
+}
+
+impl Changes {
+    pub fn any(&self) -> bool {
+        self.added + self.removed > 0 || self.order
+    }
+}
+
+/// Пути и SHA-1 модов, ресурспаков и шейдеров сборки гостя.
+fn local_files(store: &InstanceStore, id: &str) -> Result<HashMap<String, String>> {
+    Ok(history::build(store, id)?
+        .files
+        .into_iter()
+        .map(|f| (f.path, f.sha1))
+        .collect())
+}
+
+/// Сравнить сборку гостя со сборкой хозяина.
+pub fn changes(store: &InstanceStore, id: &str, offer: &Offer) -> Result<Changes> {
+    let mine = local_files(store, id)?;
+    let theirs: HashMap<&str, &str> = offer
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.sha1.as_str()))
+        .collect();
+    let game = store.game_dir(id)?;
+    Ok(Changes {
+        added: theirs
+            .iter()
+            .filter(|(p, h)| !mine.get(**p).is_some_and(|m| m.eq_ignore_ascii_case(h)))
+            .count(),
+        removed: mine
+            .keys()
+            .filter(|p| !theirs.contains_key(p.as_str()))
+            .count(),
+        order: offer.resource_packs.is_some() && offer.resource_packs != resource_packs(&game),
+    })
+}
+
+/// «Обновить как у хозяина»: снимок, затем моды, ресурспаки и шейдеры — как у хозяина. Лишние
+/// файлы убираются (они остаются в снимке), настройки и миры гостя не трогаются.
+pub async fn update(
+    store: &InstanceStore,
+    id: &str,
+    remote: &crate::room::Remote,
+    code: &str,
+    offer: &Offer,
+    cancel: &Cancel,
+) -> Result<Copied> {
+    let inst = store.get(id)?;
+    let dir = store.dir(id)?;
+    let game = store.game_dir(id)?;
+    crate::snapshot::create(&dir, &game, "Перед обновлением как у хозяина", false)?;
+    let theirs: HashMap<&str, &str> = offer
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.sha1.as_str()))
+        .collect();
+    let mut lock = PackLock::load(&dir).unwrap_or_default();
+    for (path, sha1) in local_files(store, id)? {
+        if !theirs
+            .get(path.as_str())
+            .is_some_and(|h| h.eq_ignore_ascii_case(&sha1))
+            && let Some(p) = content_path(&game, &path)
+        {
+            std::fs::remove_file(&p).at(&p)?;
+            lock.remove(path.trim_end_matches(".disabled"));
+        }
+    }
+    lock.save(&dir)?;
+    let (missing, blocked) = fill(store, &inst, remote, code, offer, &[], cancel).await?;
+    let _ = history::record(store, id);
+    Ok(Copied {
+        instance: store.get(id)?,
+        missing,
+        blocked,
+    })
 }
 
 #[cfg(test)]
@@ -627,6 +745,29 @@ mod tests {
         assert!(
             host.file(&"0".repeat(40)).is_none(),
             "чужие файлы не отдаются"
+        );
+    }
+
+    #[test]
+    fn only_the_resource_pack_line_changes() {
+        let g = std::env::temp_dir().join(format!("axel-share-rp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&g);
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(
+            g.join("options.txt"),
+            "fov:0.5\nresourcePacks:[]\nguiScale:2\n",
+        )
+        .unwrap();
+        set_resource_packs(&g, "[\"vanilla\",\"file/a.zip\"]").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(g.join("options.txt")).unwrap(),
+            "fov:0.5\nresourcePacks:[\"vanilla\",\"file/a.zip\"]\nguiScale:2\n"
+        );
+        set_resource_packs(&g, "x\nfov:9").unwrap();
+        assert!(
+            !std::fs::read_to_string(g.join("options.txt"))
+                .unwrap()
+                .contains("fov:9")
         );
     }
 
@@ -703,5 +844,37 @@ mod tests {
             "resourcePacks:[\"vanilla\"]\n",
             "из options.txt — только порядок ресурспаков"
         );
+        assert_eq!(
+            done.instance
+                .shared_from
+                .as_ref()
+                .map(|s| s.host_id.as_str()),
+            Some(a.id.as_str())
+        );
+
+        // Хозяин поменял сборку: гость видит разницу и обновляется, его настройки целы.
+        std::fs::remove_file(game.join("shaderpacks/sh.zip")).unwrap();
+        std::fs::write(game.join("mods/new.jar"), "new").unwrap();
+        std::fs::write(g.join("config/mine.toml"), "my = 1").unwrap();
+        let offer = fetch_offer(&remote, &code).await.unwrap();
+        let ch = changes(&store, &done.instance.id, &offer).unwrap();
+        assert_eq!((ch.added, ch.removed, ch.order), (1, 1, false));
+        update(
+            &store,
+            &done.instance.id,
+            &remote,
+            &code,
+            &offer,
+            &Cancel::new(),
+        )
+        .await
+        .unwrap();
+        assert!(g.join("mods/new.jar").is_file());
+        assert!(!g.join("shaderpacks/sh.zip").exists());
+        assert!(
+            g.join("config/mine.toml").is_file(),
+            "настройки гостя не трогаются"
+        );
+        assert!(!changes(&store, &done.instance.id, &offer).unwrap().any());
     }
 }
