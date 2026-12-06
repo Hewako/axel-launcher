@@ -126,7 +126,7 @@ fn version(v: &str) -> (u32, u32, u32) {
 }
 
 /// Предмет `пространство:имя` или тег `#пространство:имя`.
-fn item_id(s: &str) -> std::result::Result<String, String> {
+pub(super) fn item_id(s: &str) -> std::result::Result<String, String> {
     let s = s.trim();
     let (tag, body) = s.strip_prefix('#').map_or((false, s), |b| (true, b));
     let body = if body.contains(':') {
@@ -270,71 +270,22 @@ pub fn item_tag(
     })
 }
 
-/// Предметы и теги предметов самой игры из её клиента: `minecraft:имя` и `#minecraft:имя`.
-pub fn vanilla_ids(client_jar: &Path) -> Option<std::collections::HashSet<String>> {
-    let zip = zip::ZipArchive::new(std::fs::File::open(client_jar).ok()?).ok()?;
-    let mut ids = std::collections::HashSet::new();
-    for name in zip.file_names().flatten() {
-        let Some(stem) = name.strip_suffix(".json") else {
-            continue;
-        };
-        // 1.21.4+ — assets/minecraft/items, раньше — модели предметов.
-        if let Some(i) = stem
-            .strip_prefix("assets/minecraft/items/")
-            .or_else(|| stem.strip_prefix("assets/minecraft/models/item/"))
-        {
-            ids.insert(format!("minecraft:{i}"));
-        } else if let Some(t) = stem
-            .strip_prefix("data/minecraft/tags/item/")
-            .or_else(|| stem.strip_prefix("data/minecraft/tags/items/"))
-        {
-            ids.insert(format!("#minecraft:{t}"));
-        }
-    }
-    (ids.len() > 100).then_some(ids)
-}
-
-/// Проверить, что предметы и теги `minecraft:` существуют в игре; иначе подсказать похожие.
-pub fn check_vanilla(
-    raw: &[String],
-    known: &std::collections::HashSet<String>,
-) -> std::result::Result<(), String> {
-    for r in raw {
-        let Ok(id) = item_id(r) else { continue };
-        let vanilla = id.trim_start_matches('#').starts_with("minecraft:");
-        if !vanilla || known.contains(&id) {
-            continue;
-        }
-        let word = id.rsplit(':').next().unwrap_or_default();
-        let mut like: Vec<&String> = known
-            .iter()
-            .filter(|k| !k.starts_with('#') && k.ends_with(&format!("_{word}")))
-            .collect();
-        like.sort();
-        like.truncate(5);
-        let tag = format!("#minecraft:{word}");
-        let mut hint: Vec<String> = like.iter().map(|s| s.to_string()).collect();
-        if known.contains(&tag) {
-            hint.insert(0, format!("{tag} (any of them)"));
-        }
-        return Err(if hint.is_empty() {
-            format!("{id} does not exist in this game version")
-        } else {
-            format!("{id} does not exist; maybe {}", hint.join(", "))
-        });
-    }
-    Ok(())
-}
-
 /// Заголовок карточки для файла датапака: «Крафт: … → 4 × minecraft:stick (во всех мирах сборки)».
-pub fn describe(path: &str, content: &str) -> Option<String> {
+pub fn describe(
+    path: &str,
+    content: &str,
+    nice: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(content).ok()?;
+    let show = |id: String| nice(&id).unwrap_or(id);
     let name = |x: &serde_json::Value| -> String {
-        x.as_str()
+        let id = x
+            .as_str()
             .or_else(|| x["item"].as_str())
             .map(str::to_string)
             .or_else(|| x["tag"].as_str().map(|t| format!("#{t}")))
-            .unwrap_or_else(|| "?".into())
+            .unwrap_or_else(|| "?".into());
+        show(id)
     };
     if path.contains("/tags/") {
         let vals: Vec<String> = v["values"].as_array()?.iter().map(name).collect();
@@ -353,7 +304,12 @@ pub fn describe(path: &str, content: &str) -> Option<String> {
     let out = format!(
         "{} × {}",
         res["count"].as_u64().unwrap_or(1),
-        res["id"].as_str().or_else(|| res["item"].as_str())?
+        show(
+            res["id"]
+                .as_str()
+                .or_else(|| res["item"].as_str())?
+                .to_string()
+        )
     );
     let mut input: Vec<String> = Vec::new();
     if let Some(list) = v["ingredients"].as_array() {
@@ -388,33 +344,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_vanilla_items_get_a_hint() {
-        let known: std::collections::HashSet<String> = [
-            "minecraft:stick",
-            "minecraft:dirt",
-            "minecraft:oak_planks",
-            "minecraft:birch_planks",
-            "#minecraft:planks",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        assert!(
-            check_vanilla(
-                &["dirt".into(), "stick".into(), "create:gear".into()],
-                &known
-            )
-            .is_ok()
-        );
-        let e = check_vanilla(&["minecraft:planks".into()], &known).unwrap_err();
-        assert!(
-            e.contains("#minecraft:planks") && e.contains("minecraft:oak_planks"),
-            "{e}"
-        );
-        assert!(check_vanilla(&["#minecraft:nope".into()], &known).is_err());
-    }
-
-    #[test]
     fn recipes_follow_the_game_version() {
         let dirt = vec!["dirt".to_string()];
         let new = recipe("1.21.4", &dirt, &[], &[], "minecraft:stick", 4).unwrap();
@@ -427,7 +356,7 @@ mod tests {
             serde_json::json!({"id": "minecraft:stick", "count": 4})
         );
         assert_eq!(
-            describe(&new.path, &new.content).unwrap(),
+            describe(&new.path, &new.content, &|_| None).unwrap(),
             "Крафт: 1 × minecraft:dirt → 4 × minecraft:stick (во всех мирах сборки)"
         );
 
@@ -463,7 +392,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&shaped.content).unwrap();
         assert_eq!(v["key"]["#"], "#minecraft:planks");
         assert_eq!(
-            describe(&shaped.path, &shaped.content).unwrap(),
+            describe(&shaped.path, &shaped.content, &|_| None).unwrap(),
             "Крафт: 4 × #minecraft:planks → 1 × minecraft:crafting_table (во всех мирах сборки)"
         );
         assert!(check_path(&shaped.path).is_ok());
@@ -500,7 +429,7 @@ mod tests {
         assert_eq!(t.path, "data/c/tags/item/ingots/copper.json");
         assert!(check_path(&t.path).is_ok());
         assert_eq!(
-            describe(&t.path, &t.content).unwrap(),
+            describe(&t.path, &t.content, &|_| None).unwrap(),
             "Тег c:ingots/copper: добавить minecraft:copper_ingot (во всех мирах сборки)"
         );
         let old = item_tag("1.19.2", "#forge:ingots/copper", &["copper_ingot".into()]).unwrap();

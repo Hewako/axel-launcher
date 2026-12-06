@@ -1,5 +1,6 @@
 //! Инструменты помощника: чтение сборки (сразу) и предложения изменений (только после «Да»).
 
+use super::items::Items;
 use super::{clip, datapack};
 use crate::download::Cancel;
 use crate::error::{Error, Result};
@@ -83,10 +84,12 @@ fn title(a: &Action) -> String {
         Action::SetJvmArgs { args } if args.is_empty() => "Убрать свои аргументы Java".into(),
         Action::SetJvmArgs { args } => format!("Аргументы Java: {}", clip(&args.join(" "), 160)),
         Action::ResetJava => "Выбирать Java автоматически".into(),
-        Action::DatapackFile { path, content } => match datapack::describe(path, content) {
-            Some(d) => d,
-            None => format!("Добавить в датапак сборки {path} (во все миры)"),
-        },
+        Action::DatapackFile { path, content } => {
+            match datapack::describe(path, content, &|_| None) {
+                Some(d) => d,
+                None => format!("Добавить в датапак сборки {path} (во все миры)"),
+            }
+        }
     }
 }
 
@@ -212,6 +215,12 @@ pub(super) fn schema() -> Value {
             &[],
         ),
         tool(
+            "find_item",
+            "Find Minecraft items of this build (game and mods) by the player's words in any language or by id. Returns item ids with Russian and English names. Use it before propose_recipe or propose_item_tag when unsure which item the player means.",
+            json!({"name": s("Item name or words in any language, or an id")}),
+            &["name"],
+        ),
+        tool(
             "search_modrinth",
             "Search mods on Modrinth that fit this build's game version and loader.",
             json!({"query": s("What to search")}),
@@ -273,10 +282,10 @@ pub(super) fn schema() -> Value {
                 "pattern": {"type": "array", "items": {"type": "string"}, "description": "Shaped recipe rows, like [\"##\", \"##\"]"},
                 "key": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Shaped recipe: symbol to item, like {\"#\": \"minecraft:oak_planks\"}"},
                 "result": s("Item id of the result"),
-                "count": {"type": "integer", "description": "How many result items, 1-64"},
+                "count": {"type": "integer", "description": "How many result items the craft gives, 1-64, default 1. \"9 coal give a diamond\" means count 1."},
                 "reason": reason,
             }),
-            &["result", "count", "reason"],
+            &["result", "reason"],
         ),
         tool(
             "propose_item_tag",
@@ -305,7 +314,34 @@ fn game_log_tail(game: &std::path::Path) -> String {
     lines[lines.len().saturating_sub(150)..].join("\n")
 }
 
-pub(super) async fn run(store: &InstanceStore, id: &str, name: &str, args: &Value) -> Outcome {
+/// Словарь предметов собирается один раз за вопрос и только если он понадобился.
+async fn items<'a>(store: &InstanceStore, id: &str, cache: &'a mut Option<Items>) -> &'a Items {
+    if cache.is_none() {
+        *cache = Some(Items::load(store, id).await);
+    }
+    cache.as_ref().expect("заполнено выше")
+}
+
+pub(super) async fn run(
+    store: &InstanceStore,
+    id: &str,
+    name: &str,
+    args: &Value,
+    cache: &mut Option<Items>,
+    english: bool,
+) -> Outcome {
+    if name == "find_item" {
+        let found = items(store, id, cache).await.find(arg(args, "name"));
+        return Outcome::Text(if found.is_empty() {
+            "Nothing found. Try other words, English or the item id.".into()
+        } else {
+            found
+                .iter()
+                .map(|i| format!("{} — {} / {}", i.id, i.ru, i.en))
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+    }
     match read_tool(store, id, name, args).await {
         Ok(Some(text)) => return Outcome::Text(text),
         Err(e) => return Outcome::Refused(e.to_string()),
@@ -359,49 +395,35 @@ pub(super) async fn run(store: &InstanceStore, id: &str, name: &str, args: &Valu
                 Ok(inst) => inst.game_version,
                 Err(e) => return Outcome::Refused(e.to_string()),
             };
-            let mut named = list("ingredients");
-            named.extend(list("items"));
-            named.push(arg(args, "result").to_string());
-            if let Some(m) = args["key"].as_object() {
-                named.extend(m.values().filter_map(|v| v.as_str().map(str::to_string)));
-            }
-            let jar = store
-                .data()
-                .versions()
-                .join(&version)
-                .join(format!("{version}.jar"));
-            if let Some(known) = datapack::vanilla_ids(&jar)
-                && let Err(why) = datapack::check_vanilla(&named, &known)
-            {
-                return Outcome::Refused(why);
-            }
-            let built = if name == "propose_recipe" {
-                let keys: Vec<(char, String)> = args["key"]
-                    .as_object()
-                    .map(|m| {
-                        m.iter()
-                            .filter_map(|(k, v)| {
-                                let mut c = k.chars();
-                                match (c.next(), c.next(), v.as_str()) {
-                                    (Some(c), None, Some(v)) => Some((c, v.to_string())),
-                                    _ => None,
-                                }
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
+            let dict = items(store, id, cache).await;
+            let resolve = |v: Vec<String>| -> std::result::Result<Vec<String>, String> {
+                v.iter().map(|x| dict.resolve(x)).collect()
+            };
+            let built = (|| {
+                if name == "propose_item_tag" {
+                    return datapack::item_tag(
+                        &version,
+                        arg(args, "tag"),
+                        &resolve(list("items"))?,
+                    );
+                }
+                let mut keys = Vec::new();
+                for (k, v) in args["key"].as_object().into_iter().flatten() {
+                    let mut c = k.chars();
+                    if let (Some(c), None, Some(v)) = (c.next(), c.next(), v.as_str()) {
+                        keys.push((c, dict.resolve(v)?));
+                    }
+                }
                 let count = args["count"].as_u64().unwrap_or(1).min(u32::MAX as u64) as u32;
                 datapack::recipe(
                     &version,
-                    &list("ingredients"),
+                    &resolve(list("ingredients"))?,
                     &list("pattern"),
                     &keys,
-                    arg(args, "result"),
+                    &dict.resolve(arg(args, "result"))?,
                     count,
                 )
-            } else {
-                datapack::item_tag(&version, arg(args, "tag"), &list("items"))
-            };
+            })();
             match built {
                 Ok(b) => Action::DatapackFile {
                     path: b.path,
@@ -412,9 +434,17 @@ pub(super) async fn run(store: &InstanceStore, id: &str, name: &str, args: &Valu
         }
         other => return Outcome::Refused(format!("unknown tool {other}")),
     };
+    let mut card = title(&action);
+    if let Action::DatapackFile { path, content } = &action {
+        // Названия предметов на языке игрока, чтобы ошибку модели было видно сразу.
+        let dict = items(store, id, cache).await;
+        if let Some(d) = datapack::describe(path, content, &|i| dict.name(i, english)) {
+            card = d;
+        }
+    }
     match validate(store, id, &action) {
         Ok(()) => Outcome::Proposal(Proposal {
-            title: title(&action),
+            title: card,
             reason: clip(arg(args, "reason"), 600),
             action,
         }),
@@ -720,6 +750,8 @@ mod tests {
             &id,
             "propose_set_mod_enabled",
             &json!({"file_name": "a.jar", "enabled": false, "reason": "конфликт"}),
+            &mut None,
+            false,
         )
         .await
         else {
@@ -785,7 +817,10 @@ mod tests {
             ("delete_everything", json!({})),
         ] {
             assert!(
-                matches!(run(&store, &id, name, &args).await, Outcome::Refused(_)),
+                matches!(
+                    run(&store, &id, name, &args, &mut None, false).await,
+                    Outcome::Refused(_)
+                ),
                 "{name} {args}"
             );
         }
@@ -807,7 +842,7 @@ mod tests {
                 json!({"args": ["-XX:+UseG1GC"], "reason": "r"}),
             ),
         ] {
-            let Outcome::Proposal(p) = run(&store, &id, name, &args).await else {
+            let Outcome::Proposal(p) = run(&store, &id, name, &args, &mut None, false).await else {
                 panic!("{name}")
             };
             apply(&store, &id, &p, false, &Cancel::new()).await.unwrap();

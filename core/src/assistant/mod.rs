@@ -9,6 +9,7 @@
 //! работает.
 
 pub mod datapack;
+mod items;
 mod tools;
 
 use crate::ai::{Remote, Server};
@@ -163,7 +164,10 @@ reply: never write that you will suggest something without calling the tool. The
 your suggestion as a card with the buttons «{yes}» and «{no}», and nothing changes until they press \
 «{yes}», so never say that it is already done. Explain in your answer what the suggestion does and why. Every change can be rolled back in \
 the Rollback tab.\n\
-New crafting recipes: propose_recipe. Items in tags: propose_item_tag. They go into a data pack copied \
+New crafting recipes: propose_recipe. Items in tags: propose_item_tag. Name items in the player's own \
+words in any language or by id: the launcher finds the real item; use find_item when unsure, and if a \
+tool says an item is unclear, pick from its list. A custom recipe the player asks for is their choice: \
+make it as asked, do not argue that it is not in vanilla and never list vanilla recipes from memory. They go into a data pack copied \
 into every world of the build; never edit mod files for this.\n"
     )
 }
@@ -234,6 +238,7 @@ pub async fn ask(
     }
     let mut proposals = Vec::new();
     let mut nudged = false;
+    let mut items = None;
     for _ in 0..MAX_ROUNDS {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
@@ -285,7 +290,7 @@ pub async fn ask(
                 .as_str()
                 .and_then(|a| serde_json::from_str(a).ok())
                 .unwrap_or_else(|| call["function"]["arguments"].clone());
-            let result = match tools::run(store, id, name, &args).await {
+            let result = match tools::run(store, id, name, &args, &mut items, english).await {
                 tools::Outcome::Text(t) => t,
                 tools::Outcome::Proposal(p) => {
                     let t = format!(
@@ -409,6 +414,8 @@ mod tests {
         for q in [
             "Почему игра вылетает и что сделать?",
             "Добавь крафт: из одной земли получается 4 палки",
+            "Сделай крафт: 9 угля дают алмаз",
+            "Хочу верстак из двух берёзовых досок и палки",
         ] {
             let t = std::time::Instant::now();
             let r = ask(&store, &inst.id, false, false, &[], q, &cancel)
