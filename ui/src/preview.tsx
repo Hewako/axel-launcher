@@ -136,6 +136,10 @@ mockIPC((cmd, args) => {
         profile: i.settings, global: {}, total_memory_mb: 16384, memory_range: [2048, 12288],
       };
     }
+    case "migrate_plan": return { game_version: a.gameVersion, loader_version: "0.19.5",
+      updates: { changes: [{ kind: "update", title: "Sodium", old_version: "0.6.13", new_version: "0.8.14", reason: "версия для новой игры", size: 1 }, { kind: "update", title: "Lithium", old_version: "0.15.1", new_version: "0.18.0", reason: "версия для новой игры", size: 1 }], notes: ["Выключенные моды перенесутся как есть, выключенными: 1"] },
+      same: ["Mod Menu", "Cloth Config"], missing: [{ file_name: "indium.jar", title: "Indium" }], unknown: [{ file_name: "my-tweaks.jar", title: "My Tweaks" }] };
+    case "migrate_apply": return { ...instances[0], id: "mig", name: a.name, game_version: (a.plan as { game_version: string }).game_version };
     case "list_versions": return { versions: [{ id: "26.4-snapshot-2", type: "snapshot", releaseTime: "2026-11-12T10:00:00+00:00" }, { id: "26.3", type: "release", releaseTime: "2026-10-14T10:00:00+00:00" }, { id: "26.2", type: "release", releaseTime: "2026-07-01T10:00:00+00:00" }, { id: "1.21.11", type: "release", releaseTime: "2025-12-09T10:00:00+00:00" }, { id: "b1.7.3", type: "old_beta", releaseTime: "2011-07-08T10:00:00+00:00" }], latest_release: "26.3", offline: false };
     case "launch_history": {
       if (params.has("nolaunch")) return [];

@@ -1,7 +1,7 @@
 // Вкладка «Профиль»: оформление, место на диске, копия профиля и перенос настроек из другого.
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
-import { api, errText, importer, loaderName, metaOf, snapshots, type Channel, sizeText, SHARABLE, type PackUpdatePlan, type CloneParts, type DiffRow, type Instance, type ProfileDiff, type ProfileMeta } from "../api";
+import { api, errText, importer, loaderName, metaOf, snapshots, type Channel, sizeText, SHARABLE, type PackUpdatePlan, type CloneParts, type MigratePlan, type StuckMod, type VersionEntry, type DiffRow, type Instance, type ProfileDiff, type ProfileMeta } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
 import { path, useStreamer } from "../streamer";
 import { t, tc } from "../i18n";
@@ -34,6 +34,93 @@ function CloneDialog({ inst, onClose, onDone }: { inst: Instance; onClose: () =>
       <div className="acts">
         <button className="btn" onClick={onClose}>{t("Отмена")}</button>
         <button className="btn pri" disabled={busy || !name.trim()} onClick={go}>{busy ? t("Копируем…") : t("Создать копию")}</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Перенос на новую версию игры: копия сборки, моды подобраны под новую версию, старая не меняется. */
+function MigrateDialog({ inst, onClose, onDone }: { inst: Instance; onClose: () => void; onDone: (i: Instance) => void }) {
+  const dialog = useDialog();
+  const [versions, setVersions] = useState<VersionEntry[] | null>(null);
+  const [target, setTarget] = useState("");
+  const [plan, setPlan] = useState<MigratePlan | null>(null);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [name, setName] = useState("");
+  const [worlds, setWorlds] = useState(true);
+  const [busy, setBusy] = useState<"" | "check" | "make">("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.listVersions(false, false).then(({ versions: all, latest_release }) => {
+      const cur = all.find((v) => v.id === inst.game_version)?.releaseTime ?? "";
+      const newer = all.filter((v) => v.type === "release" && v.releaseTime > cur);
+      setVersions(newer);
+      setTarget(newer.some((v) => v.id === latest_release) ? latest_release : newer[0]?.id ?? "");
+    }).catch((e) => setError(errText(e)));
+  }, [inst.game_version]);
+  const check = async () => {
+    setBusy("check"); setError(""); setPlan(null);
+    try {
+      const p = await api.migratePlan(inst.id, target);
+      setPlan(p);
+      // Моды без версии для новой игры по умолчанию выключаются: иначе игра, скорее всего, не запустится.
+      setOff(new Set(p.missing.map((m) => m.file_name)));
+      setName(`${inst.name} ${target}`);
+    } catch (e) { setError(errText(e)); } finally { setBusy(""); }
+  };
+  const make = async () => {
+    if (!plan) return;
+    setBusy("make");
+    try { onDone(await api.migrateApply(inst.id, plan, name.trim(), [...off], worlds)); }
+    catch (e) { await dialog.alert(t("Сборка не создана"), errText(e)); }
+    finally { setBusy(""); }
+  };
+  const toggle = (f: string, on: boolean) => { const n = new Set(off); if (on) n.add(f); else n.delete(f); setOff(n); };
+  const stuck = (title: string, hint: string, list: StuckMod[]) => list.length > 0 && (
+    <>
+      <h3 className="subhead">{title}</h3>
+      <p className="small muted" style={{ marginTop: 0 }}>{hint}</p>
+      {list.map((m) => (
+        <label key={m.file_name} className="row"><input type="checkbox" checked={off.has(m.file_name)} onChange={(e) => toggle(m.file_name, e.target.checked)} /> {t("Выключить «{0}»", m.title)}</label>
+      ))}
+    </>
+  );
+  return (
+    <Modal title={t("Перенести на другую версию игры")} onClose={onClose} wide>
+      <p className="small muted" style={{ marginTop: 0 }}>{t("Появится новая сборка на выбранной версии, «{0}» останется как есть.", inst.name)}</p>
+      {versions === null && !error && <p className="muted"><span className="spinner" /> {t("Загружаем версии…")}</p>}
+      {versions?.length === 0 && <p className="muted">{t("Новее Minecraft {0} версий пока нет.", inst.game_version)}</p>}
+      {!!versions?.length && (
+        <div className="row">
+          <label className="small muted" htmlFor="mig-ver">{t("Версия игры")}</label>
+          <select id="mig-ver" className="field auto" value={target} onChange={(e) => { setTarget(e.target.value); setPlan(null); }}>
+            {versions.map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
+          </select>
+          <button className="btn" disabled={!target || !!busy} onClick={check}>{busy === "check" ? t("Проверяем моды…") : t("Проверить моды")}</button>
+        </div>
+      )}
+      {error && <div className="alert err"><span>{error}</span></div>}
+      {plan && (
+        <div style={{ maxHeight: "50vh", overflow: "auto" }}>
+          {plan.updates.changes.length > 0 && (
+            <>
+              <h3 className="subhead">{t("Обновятся под {0}: {1}", plan.game_version, plan.updates.changes.length)}</h3>
+              <p className="small">{plan.updates.changes.map((c) => `${c.title} ${c.old_version ?? ""} → ${c.new_version ?? ""}`).join(", ")}</p>
+            </>
+          )}
+          {plan.same.length > 0 && <><h3 className="subhead">{t("Подходят как есть: {0}", plan.same.length)}</h3><p className="small">{plan.same.join(", ")}</p></>}
+          {stuck(t("Нет версии для {0}: {1}", plan.game_version, plan.missing.length), t("С ними игра, скорее всего, не запустится. Их можно выключить и включить, когда авторы выпустят версию."), plan.missing)}
+          {stuck(t("Не проверить: {0}", plan.unknown.length), t("Этих модов нет на Modrinth и CurseForge, поэтому неизвестно, работают ли они на новой версии."), plan.unknown)}
+          {plan.updates.notes.map((n) => <p key={n} className="small muted">{tc(n)}</p>)}
+          <label className="small muted" htmlFor="mig-name" style={{ display: "block", marginTop: 12 }}>{t("Название новой сборки")}</label>
+          <input id="mig-name" className="field" style={{ width: "100%" }} value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="row"><input type="checkbox" checked={worlds} onChange={(e) => setWorlds(e.target.checked)} /> {t("Скопировать миры")}</label>
+          <p className="small muted" style={{ marginTop: 0 }}>{t("Мир, открытый в новой версии, в старой уже не откроется, поэтому в новую сборку идут копии.")}</p>
+        </div>
+      )}
+      <div className="acts">
+        <button className="btn" onClick={onClose}>{t("Отмена")}</button>
+        <button className="btn pri" disabled={!plan || !name.trim() || !!busy} onClick={make}>{busy === "make" ? t("Создаём…") : t("Создать сборку на {0}", plan?.game_version ?? target)}</button>
       </div>
     </Modal>
   );
@@ -144,7 +231,7 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
   const [meta, setMeta] = useState<ProfileMeta>(metaOf(inst));
   const [name, setName] = useState(inst.name);
   const [usage, setUsage] = useState<{ parts: { label: string; size: number }[]; total: number } | null>(null);
-  const [modal, setModal] = useState<"" | "clone" | "copy" | "compare">("");
+  const [modal, setModal] = useState<"" | "clone" | "migrate" | "copy" | "compare">("");
   const [moving, setMoving] = useState(false);
   const [update, setUpdate] = useState<{ path: string; plan: PackUpdatePlan; off: string[]; versionId?: string; changelog?: string } | null>(null);
   const [checking, setChecking] = useState(false);
@@ -319,6 +406,7 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
         <h2 id="ps-copy">{t("Копия и перенос")}</h2>
         <div className="row" style={{ margin: "8px 0 14px" }}>
           <button className="btn" onClick={() => setModal("clone")}>{t("Сделать копию сборки…")}</button>
+          <button className="btn" onClick={() => setModal("migrate")}>{t("Перенести на другую версию игры…")}</button>
           <button className="btn" onClick={exportPack}>{t("Экспорт в .mrpack…")}</button>
           <button className="btn" disabled={running} onClick={() => setModal("copy")}>{t("Перенести настройки из другой сборки…")}</button>
           <button className="btn" onClick={() => setModal("compare")}>{t("Сравнить с другой сборкой…")}</button>
@@ -374,6 +462,7 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
         </Modal>
       )}
       {modal === "compare" && <CompareDialog inst={inst} instances={instances} onClose={() => setModal("")} />}
+      {modal === "migrate" && <MigrateDialog inst={inst} onClose={() => setModal("")} onDone={(i) => { setModal(""); onCloned(i); }} />}
       {modal === "clone" && <CloneDialog inst={inst} onClose={() => setModal("")} onDone={(i) => { setModal(""); onCloned(i); }} />}
       {modal === "copy" && <CopyFromDialog inst={inst} instances={instances} onClose={() => setModal("")} onChanged={onChanged} />}
     </div>

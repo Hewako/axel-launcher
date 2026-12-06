@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub mod history;
+pub mod migrate;
 pub mod ops;
 use std::time::{SystemTime, UNIX_EPOCH};
 

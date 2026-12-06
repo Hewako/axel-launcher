@@ -585,4 +585,10 @@ export const CORE_EN: Record<string, string> = {
   "В мире нет такого измерения": "The world has no such dimension",
   "заметки": "notes",
   "Нет файлов игры для карты: запустите сборку хотя бы раз": "No game files for the map: launch the build at least once",
+  "версия для новой игры (CurseForge)": "version for the new game (CurseForge)",
+  "версия для новой игры": "version for the new game",
+  "версия для новой игры ({0})": "version for the new game ({0})",
+  "Сборка уже на этой версии игры": "The profile is already on this game version",
+  "Выключенные моды перенесутся как есть, выключенными: {0}": "Disabled mods are moved as they are, disabled: {0}",
+  "Перенос на Minecraft {0}": "Move to Minecraft {0}",
 };

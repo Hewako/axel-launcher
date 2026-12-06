@@ -631,6 +631,33 @@ fn clone_instance(
 }
 
 #[tauri::command]
+async fn migrate_plan(
+    state: State<'_, AppState>,
+    id: String,
+    game_version: String,
+) -> CmdResult<axel_core::instance::migrate::MigratePlan> {
+    let store = InstanceStore::new(state.data.clone());
+    axel_core::instance::migrate::plan(&store, &id, &game_version)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn migrate_apply(
+    state: State<'_, AppState>,
+    id: String,
+    plan: axel_core::instance::migrate::MigratePlan,
+    name: String,
+    disable: Vec<String>,
+    worlds: bool,
+) -> CmdResult<Instance> {
+    let store = InstanceStore::new(state.data.clone());
+    axel_core::instance::migrate::apply(&store, &id, plan, &name, &disable, worlds, &Cancel::new())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 async fn disk_usage(
     state: State<'_, AppState>,
     id: String,
@@ -3242,6 +3269,8 @@ pub fn run() {
             world_peek,
             world_receive,
             clone_instance,
+            migrate_plan,
+            migrate_apply,
             disk_usage,
             copy_between,
             servers_list,

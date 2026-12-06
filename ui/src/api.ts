@@ -258,6 +258,9 @@ export const api = {
       hooks: patch.hooks ?? null,
     }),
   cloneInstance: (id: string, name: string, parts: CloneParts) => invoke<Instance>("clone_instance", { id, name, parts }),
+  migratePlan: (id: string, gameVersion: string) => invoke<MigratePlan>("migrate_plan", { id, gameVersion }),
+  migrateApply: (id: string, plan: MigratePlan, name: string, disable: string[], worlds: boolean) =>
+    invoke<Instance>("migrate_apply", { id, plan, name, disable, worlds }),
   diskUsage: (id: string) => invoke<{ parts: { label: string; size: number }[]; total: number }>("disk_usage", { id }),
   copyBetween: (from: string, to: string, items: string[]) => invoke<void>("copy_between", { from, to, items }),
   moveGameDir: (id: string, target: string | null) => invoke<string>("move_game_dir", { id, target }),
@@ -380,6 +383,9 @@ export interface DoctorReport { findings: Finding[]; mods: { file_name: string; 
 export interface JournalEntry { at: number; action: string; what: string; reason: string; snapshot?: string }
 export interface Change { kind: "add" | "update" | "remove"; title: string; file_name?: string; old_file?: string; old_version?: string; new_version?: string; reason: string; size: number; version?: { changelog?: string | null; [k: string]: unknown }; cf_file?: { id: number; mod_id: number; [k: string]: unknown } }
 export interface Plan { changes: Change[]; notes: string[] }
+export interface StuckMod { file_name: string; title: string }
+/** Перенос на другую версию игры: что станет с модами. */
+export interface MigratePlan { game_version: string; loader_version?: string | null; updates: Plan; same: string[]; missing: StuckMod[]; unknown: StuckMod[] }
 export interface SnapshotInfo { id: string; reason: string; created_at: number; pinned: boolean; auto: boolean; mods: number; configs: number }
 export interface SnapshotDiff { added: string[]; removed: string[]; changed: string[]; options: [string, string, string][] }
 export interface SearchHit { project_id: string; slug: string; title: string; description: string; downloads: number; icon_url?: string; author: string; client_side: string; categories: string[] }
