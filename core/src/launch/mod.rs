@@ -422,6 +422,26 @@ pub async fn launch(
         },
     };
     let _ = store.record_launch(instance_id, &last);
+    // Вечный журнал сессий для статистики и падений в истории (1.2.0). Мир — тот, в который
+    // играли в эту сессию: время последней игры в его level.dat не раньше начала запуска.
+    let world = store.game_dir(instance_id).ok().and_then(|g| {
+        crate::worlds::list(&g, &g.join(".no-backups"))
+            .into_iter()
+            .filter(|w| w.last_played >= started_at)
+            .max_by_key(|w| w.last_played)
+            .map(|w| w.name)
+    });
+    let _ = crate::history::record_session(
+        &store,
+        instance_id,
+        &crate::history::Session {
+            at: last.at,
+            secs: last.duration_secs,
+            outcome: last.outcome.clone(),
+            message: last.message.clone(),
+            world,
+        },
+    );
     if let Ok(mut fresh) = store.get(instance_id) {
         fresh.last_launch = Some(last);
         if fresh.loader_version.is_none() {

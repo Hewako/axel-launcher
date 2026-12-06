@@ -7,6 +7,7 @@ import { switchLang, t, tc } from "../i18n";
 import { UpdateNotice } from "../ui/UpdateNotice";
 import { isMod } from "../keys";
 import { setNotifyPrefs } from "../notify";
+import { copyEveryText, pickCopyDir } from "../ui/BackupCopy";
 
 export type Section = "general" | "look" | "game" | "data" | "privacy" | "about";
 const ACCENTS: [string, string][] = [["#3fb950", t("Зелёный")], ["#2563eb", t("Синий")], ["#7c3aed", t("Фиолетовый")], ["#d0703a", t("Оранжевый")], ["#c2415d", t("Малиновый")], ["#2a9d8f", t("Бирюзовый")]];
@@ -239,6 +240,16 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
             <option value={7}>{t("Раз в неделю")}</option>
           </select>
         </Row>
+        <Row label={t("Копировать бэкапы в свою папку")} hint={t("например, в папку облака")} reset={reset("backup_copy_every")}>
+          <label className="row">
+            <input type="range" min={0} max={5} step={1} value={s.backup_copy_every} aria-valuetext={copyEveryText(s.backup_copy_every)}
+              onChange={(e) => setS({ ...s, backup_copy_every: Number(e.target.value) })} />
+            <span className="muted">{copyEveryText(s.backup_copy_every)}</span>
+          </label>
+        </Row>
+        {s.backup_copy_every > 0 && <Row label={t("Папка для копий")} hint={s.backup_copy_dir ? path(s.backup_copy_dir, s.streamer_mode) : t("спросим при первом бэкапе")}>
+          <button className="btn" onClick={async () => { const dir = await pickCopyDir(); if (dir) setS({ ...s, backup_copy_dir: dir }); }}>{s.backup_copy_dir ? t("Изменить…") : t("Выбрать папку…")}</button>
+        </Row>}
           </Group>}
           {show("data") && <Group name={t("Данные и сеть")}>
         <Row label={t("Скорость загрузок")} hint={t("чтобы не мешать другим в сети")} reset={reset("download_limit_kbps")}>

@@ -426,6 +426,78 @@ fn history_timeline(state: State<AppState>, id: String) -> Vec<axel_core::histor
     axel_core::history::timeline(&state.data, &id)
 }
 
+/// Чем отличаются две любые записи истории сборки.
+#[tauri::command]
+fn history_compare(
+    state: State<AppState>,
+    id: String,
+    a: u64,
+    b: u64,
+) -> CmdResult<Vec<axel_core::history::Change>> {
+    axel_core::history::compare(&state.data, &id, a, b).map_err(err)
+}
+
+/// Бэкапы миров сборки на дату записи истории: для каждого мира — последний не позже.
+#[tauri::command]
+fn history_world_backups(
+    state: State<AppState>,
+    id: String,
+    at: u64,
+) -> CmdResult<Vec<axel_core::snapshot::WorldBackup>> {
+    axel_core::instance::validate_id(&id).map_err(err)?;
+    Ok(axel_core::worlds::backups_at(
+        &axel_core::worlds::backups_dir(&state.data, &id),
+        at,
+    ))
+}
+
+/// Вернуть миры из бэкапов сборки `from` в сборку `to` (после возврата сборки из истории).
+#[tauri::command]
+fn history_restore_worlds(
+    state: State<AppState>,
+    from: String,
+    to: String,
+    files: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    if state.registry.is_running(&to) {
+        return Err("Сначала закройте игру в этой сборке".into());
+    }
+    axel_core::instance::validate_id(&from).map_err(err)?;
+    let store = InstanceStore::new(state.data.clone());
+    let game = store.game_dir(&to).map_err(err)?;
+    let source = axel_core::worlds::backups_dir(&state.data, &from);
+    let target = axel_core::worlds::backups_dir(&state.data, &to);
+    files
+        .iter()
+        .map(|f| {
+            axel_core::worlds::restore_from(&game, &target, &source, std::path::Path::new(f))
+                .map_err(err)
+        })
+        .collect()
+}
+
+/// Статистика сборки: часы, сессии, падения, миры.
+#[tauri::command]
+fn instance_stats(state: State<AppState>, id: String) -> axel_core::history::Stats {
+    axel_core::history::stats(&state.data, &id)
+}
+
+#[derive(Serialize)]
+struct StatsItem {
+    id: String,
+    name: String,
+    stats: axel_core::history::Stats,
+}
+
+/// Статистика всех сборок, где играли, в том числе удалённых.
+#[tauri::command]
+fn stats_all(state: State<AppState>) -> Vec<StatsItem> {
+    axel_core::history::stats_all(&InstanceStore::new(state.data.clone()))
+        .into_iter()
+        .map(|(id, name, stats)| StatsItem { id, name, stats })
+        .collect()
+}
+
 /// Вернуть сборку из записи истории (удалённую — под прежним id, живую — копией).
 #[tauri::command]
 async fn history_restore(
@@ -1426,6 +1498,21 @@ fn world_backup(
         &world,
     )
     .map_err(err)
+}
+
+/// Был бэкап, а папка для копий бэкапов не выбрана.
+#[tauri::command]
+fn backup_copy_pending(state: State<AppState>) -> bool {
+    axel_core::snapshot::copy_ask_pending(&state.data)
+}
+
+/// Ответ на вопрос о папке для копий: `copy` — скопировать туда бэкап, из-за которого спрашивали.
+#[tauri::command]
+async fn backup_copy_resolve(state: State<'_, AppState>, copy: bool) -> CmdResult<()> {
+    let data = state.data.clone();
+    tauri::async_runtime::spawn_blocking(move || axel_core::snapshot::resolve_copy_ask(&data, copy))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Мир, которым делятся по коду.
@@ -2994,12 +3081,19 @@ pub fn run() {
             history_items,
             history_timeline,
             history_restore,
+            history_compare,
+            history_world_backups,
+            history_restore_worlds,
+            instance_stats,
+            stats_all,
             trash_list,
             trash_restore,
             trash_delete,
             worlds_foreign,
             world_adopt,
             world_backup,
+            backup_copy_pending,
+            backup_copy_resolve,
             world_restore,
             world_share_start,
             world_share_stop,

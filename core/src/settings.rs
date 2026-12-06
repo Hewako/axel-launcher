@@ -416,6 +416,13 @@ pub struct GlobalSettings {
     /// Бэкап по расписанию: раз в N дней перед запуском, если в мир играли. 0 — выключено.
     #[serde(default)]
     pub backup_every_days: u32,
+    /// Копировать бэкапы миров в свою папку (например, папку облака): каждый N-й, 0 — не
+    /// копировать (1.2.0, решение владельца 06.12.2026).
+    #[serde(default = "one")]
+    pub backup_copy_every: u32,
+    /// Куда копировать; пусто — лаунчер спросит при первом бэкапе.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_copy_dir: Option<std::path::PathBuf>,
     /// Ограничение скорости загрузок, КБ/с; 0 — без ограничения.
     #[serde(default)]
     pub download_limit_kbps: u32,
@@ -473,6 +480,10 @@ fn default_font() -> String {
 fn default_scale() -> u32 {
     100
 }
+fn one() -> u32 {
+    1
+}
+
 fn yes() -> bool {
     true
 }
@@ -493,6 +504,8 @@ impl Default for GlobalSettings {
             backup_before_risky_launch: true,
             backup_after_exit: false,
             backup_every_days: 0,
+            backup_copy_every: 1,
+            backup_copy_dir: None,
             download_limit_kbps: 0,
             check_launcher_updates: true,
             trash_days: default_trash_days(),

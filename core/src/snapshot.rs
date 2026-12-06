@@ -392,17 +392,159 @@ pub fn backup_world(game_dir: &Path, backups_dir: &Path, world: &str) -> Result<
         let old = mine.remove(0);
         let _ = std::fs::remove_file(old);
     }
-    Ok(WorldBackup {
+    let made = WorldBackup {
         world: world.to_string(),
         size: std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0),
         file,
         created_at,
-    })
+    };
+    copy_out(backups_dir, &made);
+    Ok(made)
+}
+
+/// Копия свежего бэкапа в папку игрока (облако), если это включено в настройках: каждый N-й,
+/// в `<папка>/<название сборки>/`. Ошибки не мешают самому бэкапу.
+fn copy_out(backups_dir: &Path, b: &WorldBackup) {
+    let _ = try_copy_out(backups_dir, b);
+}
+
+fn try_copy_out(backups_dir: &Path, b: &WorldBackup) -> Option<()> {
+    // backups_dir = <данные>/backups/<id сборки>
+    let all = backups_dir.parent()?;
+    let data = crate::paths::DataDir::new(all.parent()?);
+    let s = crate::settings::GlobalSettings::load(&data).ok()?;
+    if s.backup_copy_every == 0 {
+        return None;
+    }
+    let Some(dir) = s.backup_copy_dir else {
+        // Папку ещё не выбрали: интерфейс спросит и скопирует этот бэкап.
+        let _ = std::fs::write(all.join(COPY_ASK), b.file.to_string_lossy().as_bytes());
+        return None;
+    };
+    let counter = all.join(".copy-count");
+    let n: u64 = std::fs::read_to_string(&counter)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+        + 1;
+    let _ = std::fs::write(&counter, n.to_string());
+    if !n.is_multiple_of(u64::from(s.backup_copy_every)) {
+        return Some(());
+    }
+    copy_into(&data, &dir, &b.file)
+}
+
+const COPY_ASK: &str = ".copy-ask";
+
+/// Был бэкап, а папка для копий не выбрана — пора спросить игрока.
+pub fn copy_ask_pending(data: &crate::paths::DataDir) -> bool {
+    data.backups().join(COPY_ASK).is_file()
+}
+
+/// Ответ на вопрос о папке: `copy` — папка уже сохранена в настройках, скопировать туда бэкап,
+/// из-за которого спрашивали.
+pub fn resolve_copy_ask(data: &crate::paths::DataDir, copy: bool) {
+    let marker = data.backups().join(COPY_ASK);
+    let file = std::fs::read_to_string(&marker).ok();
+    let _ = std::fs::remove_file(&marker);
+    if !copy {
+        return;
+    }
+    let (Some(file), Ok(s)) = (file, crate::settings::GlobalSettings::load(data)) else {
+        return;
+    };
+    if let Some(dir) = s.backup_copy_dir {
+        let _ = copy_into(data, &dir, Path::new(&file));
+    }
+}
+
+/// Копия файла бэкапа в `<dir>/<название сборки>/` через временный файл. Копируется только
+/// файл из папки бэкапов лаунчера.
+fn copy_into(data: &crate::paths::DataDir, dir: &Path, file: &Path) -> Option<()> {
+    let root = std::fs::canonicalize(data.backups()).ok()?;
+    let file = std::fs::canonicalize(file).ok()?;
+    let id_dir = file.parent()?;
+    if id_dir.parent()? != root || !file.is_file() {
+        return None;
+    }
+    let id = id_dir.file_name()?.to_string_lossy().into_owned();
+    let label = crate::instance::InstanceStore::new(data.clone())
+        .get(&id)
+        .map(|i| i.name)
+        .unwrap_or(id);
+    let label: String = label
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " ._-()".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let label = label.trim().trim_matches('.');
+    let to = dir.join(if label.is_empty() { "_" } else { label });
+    std::fs::create_dir_all(&to).ok()?;
+    let dest = to.join(file.file_name()?);
+    let tmp = crate::paths::unique_sibling(&dest, "part");
+    if std::fs::copy(&file, &tmp).is_ok() {
+        std::fs::rename(&tmp, &dest).ok()?;
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backups_are_copied_every_nth_time_to_the_chosen_folder() {
+        let root = std::env::temp_dir().join(format!("axel-copyout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = crate::paths::DataDir::new(root.join("data"));
+        let cloud = root.join("cloud");
+        let mut s = crate::settings::GlobalSettings::load(&data).unwrap();
+        s.backup_copy_every = 2;
+        s.backup_copy_dir = Some(cloud.clone());
+        s.save(&data).unwrap();
+        let game = root.join("game");
+        crate::worlds::tests::make_world(&game, "w", "Мир", 3700, 0);
+        let backups = data.backups().join("abc");
+        backup_world(&game, &backups, "w").unwrap();
+        let count = |d: &Path| std::fs::read_dir(d).map(|r| r.count()).unwrap_or(0);
+        assert_eq!(count(&cloud.join("abc")), 0, "первый из двух не копируется");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let b = backup_world(&game, &backups, "w").unwrap();
+        assert!(
+            cloud
+                .join("abc")
+                .join(b.file.file_name().unwrap())
+                .is_file()
+        );
+        assert_eq!(count(&cloud.join("abc")), 1, "без недокачанных .part");
+
+        // Папка не выбрана: бэкап отмечается, после выбора папки копируется он же.
+        let other = root.join("other");
+        let mut s = crate::settings::GlobalSettings::load(&data).unwrap();
+        s.backup_copy_dir = None;
+        s.save(&data).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let b = backup_world(&game, &backups, "w").unwrap();
+        assert!(copy_ask_pending(&data));
+        s.backup_copy_dir = Some(other.clone());
+        s.save(&data).unwrap();
+        resolve_copy_ask(&data, true);
+        assert!(!copy_ask_pending(&data));
+        assert!(
+            other
+                .join("abc")
+                .join(b.file.file_name().unwrap())
+                .is_file()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn setup(name: &str) -> (PathBuf, PathBuf) {
         let root = std::env::temp_dir().join(format!("axel-snap-{name}-{}", std::process::id()));

@@ -75,6 +75,41 @@ fn mode_name(v: i64) -> &'static str {
     }
 }
 
+/// Для каждого мира — последний бэкап не позже `at` (1.2.0: возврат сборки из истории
+/// предлагает и миры на ту же дату). Имя мира — до последнего «-<цифры>.zip».
+pub fn backups_at(backups_dir: &Path, at: u64) -> Vec<WorldBackup> {
+    let mut best: std::collections::BTreeMap<String, WorldBackup> = Default::default();
+    for e in std::fs::read_dir(backups_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((world, ts)) = name.strip_suffix(".zip").and_then(|n| n.rsplit_once('-')) else {
+            continue;
+        };
+        let Ok(created_at) = ts.parse::<u64>() else {
+            continue;
+        };
+        if created_at > at || world.is_empty() {
+            continue;
+        }
+        let b = WorldBackup {
+            world: world.to_string(),
+            size: e.metadata().map(|m| m.len()).unwrap_or(0),
+            file: e.path(),
+            created_at,
+        };
+        match best.get(world) {
+            Some(old) if old.created_at >= created_at => {}
+            _ => {
+                best.insert(world.to_string(), b);
+            }
+        }
+    }
+    best.into_values().collect()
+}
+
 /// Бэкапы мира в папке бэкапов профиля (`<мир>-<время>.zip`), новые первыми.
 pub fn backups_of(backups_dir: &Path, world: &str) -> Vec<WorldBackup> {
     let prefix = format!("{world}-");
@@ -170,8 +205,19 @@ pub fn list(game_dir: &Path, backups_dir: &Path) -> Vec<WorldInfo> {
 /// затем откладывается в `<папка игры>/.axel-replaced/` — на тот же диск, что и мир
 /// (папку игры могли перенести на другой диск, а rename между дисками не работает).
 pub fn restore(game_dir: &Path, backups_dir: &Path, backup_file: &Path) -> Result<String> {
+    restore_from(game_dir, backups_dir, backups_dir, backup_file)
+}
+
+/// То же, но бэкап берётся из папки бэкапов `source_dir` (другой сборки — например, той, из
+/// истории которой вернули эту). Бэкап текущего мира, если он есть, ложится в `backups_dir`.
+pub fn restore_from(
+    game_dir: &Path,
+    backups_dir: &Path,
+    source_dir: &Path,
+    backup_file: &Path,
+) -> Result<String> {
     let backup_file = std::fs::canonicalize(backup_file).at(backup_file)?;
-    let base = std::fs::canonicalize(backups_dir).at(backups_dir)?;
+    let base = std::fs::canonicalize(source_dir).at(source_dir)?;
     if backup_file.parent() != Some(base.as_path()) {
         return Err(Error::invalid("Бэкап не из папки бэкапов этой сборки"));
     }
@@ -623,6 +669,33 @@ pub(crate) mod tests {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         gz.write_all(&nbt::write(&Tag::Compound(root))).unwrap();
         std::fs::write(dir.join("level.dat"), gz.finish().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn backups_at_pick_the_last_one_before_the_date() {
+        let dir = std::env::temp_dir().join(format!("axel-bat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in [
+            "База-100.zip",
+            "База-200.zip",
+            "База-300.zip",
+            "Мир-с-дефисом-150.zip",
+            "мусор.zip",
+        ] {
+            std::fs::write(dir.join(n), b"z").unwrap();
+        }
+        let got = backups_at(&dir, 250);
+        let pick: Vec<(String, u64)> = got
+            .iter()
+            .map(|b| (b.world.clone(), b.created_at))
+            .collect();
+        assert_eq!(
+            pick,
+            vec![("База".into(), 200), ("Мир-с-дефисом".into(), 150)]
+        );
+        assert!(backups_at(&dir, 50).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

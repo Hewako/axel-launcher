@@ -614,6 +614,11 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .hmap-dot.big::before { inset: 3px; }
 .hmap-dot:hover::before, .hmap-dot:focus-visible::before { transform: scale(1.25); }
 .hmap-dot.on::before { background: var(--accent); }
+.hmap-dot.crash::before { border-color: var(--err); border-radius: 3px; transform: rotate(45deg); }
+.hmap-dot.crash.on::before { background: var(--err); }
+.hmap-dot.crash:hover::before, .hmap-dot.crash:focus-visible::before { transform: rotate(45deg) scale(1.25); }
+.hmap-crash { margin: 0; font-size: 13.5px; }
+.hmap-crash b { color: var(--err); }
 .hmap-day { font-size: 12px; color: var(--muted); }
 .hmap-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel2); display: grid; gap: 8px; justify-items: start; }
 .hmap-changes { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13.5px; }

@@ -1,7 +1,7 @@
 // «Все профили» (макет 17): список всех профилей с поиском, фильтрами, сортировкой и размером на диске.
 // Заменяет прежние экраны «Главная» и «Профили»; открывается кнопкой вверху рельсы.
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, loaderName, relTime, sizeText, snapshots, type HistoryItem, type Instance, type StoredWorld, type TrashEntry } from "../api";
+import { api, errText, loaderName, playTime, relTime, sizeText, snapshots, type HistoryItem, type Instance, type StoredWorld, type TrashEntry } from "../api";
 import { HistoryMap } from "../ui/HistoryMap";
 import { isActive, launches, type LaunchState } from "../launches";
 import { ProfileIcon, pressable } from "../ui/common";
@@ -68,6 +68,11 @@ export function AllProfiles({ instances, mods, states, status, onOpen, onNew, on
     return list.sort(by[sort]);
   }, [instances, chip, query, sort, sizes, mods]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = Object.values(sizes).reduce((a, b) => a + b, 0);
+  // Общая статистика (1.2.0): сколько всего сыграно во всех сборках.
+  const [played, setPlayed] = useState<{ secs: number; sessions: number; top?: string } | null>(null);
+  useEffect(() => {
+    api.statsAll().then((l) => setPlayed(l.length ? { secs: l.reduce((a, x) => a + x.stats.secs, 0), sessions: l.reduce((a, x) => a + x.stats.sessions, 0), top: l[0]?.name } : null)).catch(() => setPlayed(null));
+  }, [instances]);
 
   const play = async (i: Instance) => {
     try { launches.begin(i.id); await api.launch(i.id, undefined, false, false); onOpen(i.id); }
@@ -80,7 +85,10 @@ export function AllProfiles({ instances, mods, states, status, onOpen, onNew, on
       <div className="shead">
         <div>
           <h1>{t("Сборки")}</h1>
-          <p className="sub">{t("Сборок: {0}", counts.all)}{total ? `, ${t("{0} на диске", sizeText(total))}` : ""}</p>
+          <p className="sub">
+            {t("Сборок: {0}", counts.all)}{total ? `, ${t("{0} на диске", sizeText(total))}` : ""}
+            {played && <> · {t("сыграно {0} за {1} запусков", playTime(played.secs), played.sessions)}{played.top ? `, ${t("больше всего — «{0}»", played.top)}` : ""}</>}
+          </p>
         </div>
         <button className="btn cta" onClick={onNew}><Icon name="plus" size={16} /> {t("Новая сборка")}</button>
       </div>

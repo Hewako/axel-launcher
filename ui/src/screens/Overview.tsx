@@ -1,6 +1,6 @@
 // Вкладка «Обзор» (вариант F, макет 01): вердикт Mod Doctor, что изменилось, последний запуск; справа быстрый старт и сводка.
-import { useEffect, useState } from "react";
-import { api, errText, importer, loaderName, relTime, snapshots, statusOf, type AccountRef, type DoctorReport, type Instance, type JournalEntry, type QuickPlay, type ResolvedLaunch, type Server, type SnapshotInfo, type WorldInfo } from "../api";
+import { Fragment, useEffect, useState } from "react";
+import { api, errText, importer, loaderName, playTime, relTime, snapshots, statusOf, type Stats, type AccountRef, type DoctorReport, type Instance, type JournalEntry, type QuickPlay, type ResolvedLaunch, type Server, type SnapshotInfo, type WorldInfo } from "../api";
 import { isActive, launches, type LaunchState } from "../launches";
 import { useDialog } from "../ui/Dialog";
 import { Icon } from "../ui/icons";
@@ -45,6 +45,7 @@ export function Overview({ inst, state, doctor, accounts, fix, fixRun, onGo, onL
   const [worlds, setWorlds] = useState<WorldInfo[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
   const [launch, setLaunch] = useState<{ resolved: ResolvedLaunch; total_memory_mb?: number } | null>(null);
   const phase = state?.phase;
   // Новая версия сборки: один запрос при открытии профиля, закреплённые не проверяем.
@@ -58,6 +59,7 @@ export function Overview({ inst, state, doctor, accounts, fix, fixRun, onGo, onL
     api.servers(inst.id).then(setServers).catch(() => setServers([]));
     snapshots.list(inst.id).then(setSnaps).catch(() => setSnaps([]));
     api.launchSettings(inst.id).then(setLaunch).catch(() => setLaunch(null));
+    api.stats(inst.id).then(setStats).catch(() => setStats(null));
   }, [inst.id, phase]);
 
   const active = isActive(state);
@@ -307,6 +309,20 @@ export function Overview({ inst, state, doctor, accounts, fix, fixRun, onGo, onL
             </>}
           </dl>
         </section>
+        {stats && stats.sessions > 0 && (
+          <section className="card">
+            <h2>{t("Статистика")}</h2>
+            <dl className="kv">
+              <dt>{t("Сыграно")}</dt><dd>{playTime(stats.secs)}</dd>
+              <dt>{t("Запусков")}</dt><dd>{stats.sessions}</dd>
+              <dt>{t("Падений")}</dt><dd>{stats.crashes ? t("{0} из {1}", stats.crashes, stats.sessions) : "0"}</dd>
+              {stats.first_at && <><dt>{t("Первая игра")}</dt><dd>{relTime(stats.first_at)}</dd></>}
+              {stats.worlds.slice(0, 3).map(([name, secs], i) => (
+                <Fragment key={name}><dt>{i === 0 ? t("Миры") : ""}</dt><dd>{name} · {playTime(secs)}</dd></Fragment>
+              ))}
+            </dl>
+          </section>
+        )}
       </div>
     </div>
   );

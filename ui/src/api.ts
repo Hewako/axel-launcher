@@ -169,7 +169,7 @@ export interface AccountRef { provider: Provider; uuid: string; name: string; ow
 export interface GlobalSettings {
   launch: LaunchOverrides; theme: string; streamer_mode: boolean; default_account?: string;
   language: string; accent?: string; ui_scale: number; compact: boolean; font: string; first_run_done: boolean;
-  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; download_limit_kbps: number; check_launcher_updates: boolean; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
+  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
 }
 export interface WorldBackup { world: string; file: string; size: number; created_at: number }
 /** Строка различия: что, в первом профиле, во втором. */
@@ -198,7 +198,15 @@ export type HistoryChange =
   | { kind: "loader"; from: string; to: string }
   | { kind: "renamed"; from: string; to: string }
   | { kind: "settings" };
-export interface HistoryPoint { at: number; changes: HistoryChange[]; mods: number }
+export interface HistoryCrash { title: string; count: number; fixed_at?: number | null }
+export interface HistoryPoint { at: number; changes: HistoryChange[]; mods: number; crash?: HistoryCrash }
+/** «12 ч 30 мин», «45 мин», «меньше минуты». */
+export const playTime = (secs: number) => {
+  const m = Math.floor(secs / 60), h = Math.floor(m / 60);
+  return h ? t("{0} ч {1} мин", h, m % 60) : m ? t("{0} мин", m) : t("меньше минуты");
+};
+/** Статистика сборки (1.2.0): секунды игры, сессии, падения, миры [название, секунды]. */
+export interface Stats { secs: number; sessions: number; crashes: number; first_at?: number | null; last_at?: number | null; worlds: [string, number][] }
 /** Мир в общем хранилище; `owner_name` пусто — сборку удалили. */
 export interface StoredWorld { owner_id: string; owner_name?: string | null; line?: string | null; world: WorldInfo }
 export interface DeviceCode { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval: number; message: string }
@@ -233,6 +241,11 @@ export const api = {
   historyItems: () => invoke<HistoryItem[]>("history_items"),
   historyTimeline: (id: string) => invoke<HistoryPoint[]>("history_timeline", { id }),
   historyRestore: (id: string, at: number) => invoke<{ instance: Instance; missing: string[] }>("history_restore", { id, at }),
+  historyCompare: (id: string, a: number, b: number) => invoke<HistoryChange[]>("history_compare", { id, a, b }),
+  historyWorldBackups: (id: string, at: number) => invoke<WorldBackup[]>("history_world_backups", { id, at }),
+  historyRestoreWorlds: (from: string, to: string, files: string[]) => invoke<string[]>("history_restore_worlds", { from, to, files }),
+  stats: (id: string) => invoke<Stats>("instance_stats", { id }),
+  statsAll: () => invoke<{ id: string; name: string; stats: Stats }[]>("stats_all"),
   updateInstance: (id: string, patch: { name?: string; settings?: LaunchOverrides; authMode?: AuthMode; account?: string | null; meta?: ProfileMeta; hooks?: Hooks }) =>
     invoke<Instance>("update_instance", {
       id,
@@ -420,6 +433,8 @@ export const snapshots = {
   /** Все миры всех сборок, в том числе удалённых (раздел «Миры»). */
   allWorlds: () => invoke<StoredWorld[]>("worlds_all"),
   backupWorld: (id: string, world: string) => invoke<WorldBackup>("world_backup", { id, world }),
+  backupCopyPending: () => invoke<boolean>("backup_copy_pending"),
+  backupCopyResolve: (copy: boolean) => invoke<void>("backup_copy_resolve", { copy }),
   restoreWorld: (id: string, file: string) => invoke<string>("world_restore", { id, file }),
 };
 

@@ -454,26 +454,214 @@ pub struct Point {
     pub at: u64,
     pub changes: Vec<Change>,
     pub mods: usize,
+    /// Отметка о падении игры: тогда `changes` — что изменилось до следующего удачного запуска.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crash: Option<Crash>,
 }
 
-/// Вся история сборки для карты.
+/// Падение игры на карте истории (1.2.0).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Crash {
+    /// Причина из разбора краша.
+    pub title: String,
+    /// Сколько раз подряд падала до удачного запуска.
+    pub count: usize,
+    /// Когда игра снова запустилась без падения; `None` — ещё не запускалась удачно.
+    pub fixed_at: Option<u64>,
+}
+
+/// Вся история сборки для карты: изменения и падения игры по времени.
 pub fn timeline(data: &DataDir, id: &str) -> Vec<Point> {
     let mut prev: Option<Recipe> = None;
     let mut out = Vec::new();
+    let mut recipes: Vec<(u64, Recipe)> = Vec::new();
     for at in entries(data, id) {
         let Ok(r) = read(data, id, at) else { continue };
         out.push(Point {
             at,
             changes: diff(prev.as_ref(), &r),
-            mods: r
-                .files
-                .iter()
-                .filter(|f| f.path.starts_with("mods/"))
-                .count(),
+            mods: mods_in(&r),
+            crash: None,
         });
-        prev = Some(r);
+        prev = Some(r.clone());
+        recipes.push((at, r));
+    }
+    out.extend(crash_points(&sessions(data, id), &recipes));
+    out.sort_by_key(|p| p.at);
+    out
+}
+
+fn mods_in(r: &Recipe) -> usize {
+    r.files
+        .iter()
+        .filter(|f| f.path.starts_with("mods/"))
+        .count()
+}
+
+/// Сборка какой была в момент `at`: последняя запись не позже.
+fn recipe_at(recipes: &[(u64, Recipe)], at: u64) -> Option<&Recipe> {
+    recipes.iter().rev().find(|(t, _)| *t <= at).map(|(_, r)| r)
+}
+
+/// Падения подряд — одна отметка; «что помогло» — изменения до следующего удачного запуска.
+fn crash_points(sessions: &[Session], recipes: &[(u64, Recipe)]) -> Vec<Point> {
+    use crate::instance::LaunchOutcome;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < sessions.len() {
+        if sessions[i].outcome != LaunchOutcome::Crashed {
+            i += 1;
+            continue;
+        }
+        let first = &sessions[i];
+        let mut j = i;
+        while j + 1 < sessions.len() && sessions[j + 1].outcome != LaunchOutcome::Success {
+            j += 1;
+        }
+        let count = sessions[i..=j]
+            .iter()
+            .filter(|s| s.outcome == LaunchOutcome::Crashed)
+            .count();
+        let fixed = sessions.get(j + 1).map(|s| s.at);
+        let at_crash = recipe_at(recipes, sessions[j].at);
+        let changes = match (fixed, at_crash) {
+            (Some(ok), Some(before)) => match recipe_at(recipes, ok) {
+                Some(after) if after.at != before.at => diff(Some(before), after),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        out.push(Point {
+            at: first.at,
+            changes,
+            mods: at_crash.map(mods_in).unwrap_or(0),
+            crash: Some(Crash {
+                title: first
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| "игра завершилась аварийно".into()),
+                count,
+                fixed_at: fixed,
+            }),
+        });
+        i = j + 1;
     }
     out
+}
+
+/// Что отличается между двумя любыми записями истории (`a` — раньше, `b` — позже).
+pub fn compare(data: &DataDir, id: &str, a: u64, b: u64) -> Result<Vec<Change>> {
+    let (a, b) = (a.min(b), a.max(b));
+    let older = read(data, id, a)?;
+    let newer = read(data, id, b)?;
+    let mut out = diff(Some(&older), &newer);
+    // Сравнение не «появление сборки», а разница: у одинаковых записей её просто нет.
+    out.retain(|c| !matches!(c, Change::Created { .. }));
+    Ok(out)
+}
+
+// ── Игровые сессии (1.2.0): статистика и падения ──────────────────────────────────────────
+//
+// `history/<id>/sessions.jsonl` — по строке на запуск, хранится вечно, как и история (журнал
+// запусков в папке сборки держит только 20 последних — для логов).
+
+/// Один запуск игры.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub at: u64,
+    pub secs: u64,
+    pub outcome: crate::instance::LaunchOutcome,
+    /// Причина падения или ошибки запуска.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Название мира, в который играли (по времени последней игры в `level.dat`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world: Option<String>,
+}
+
+const SESSIONS: &str = "sessions.jsonl";
+
+/// Сессии сборки, старые первыми.
+pub fn sessions(data: &DataDir, id: &str) -> Vec<Session> {
+    let Ok(dir) = dir_of(data, id) else {
+        return Vec::new();
+    };
+    std::fs::read_to_string(dir.join(SESSIONS))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// Дописать сессию. Первая запись переносит запуски из журнала сборки, чтобы статистика
+/// не начиналась с нуля у тех, кто играл до 1.2.0.
+pub fn record_session(store: &InstanceStore, id: &str, s: &Session) -> Result<()> {
+    use std::io::Write;
+    let dir = dir_of(store.data(), id)?;
+    std::fs::create_dir_all(&dir).at(&dir)?;
+    let path = dir.join(SESSIONS);
+    let mut lines = String::new();
+    if !path.exists() {
+        let mut old = store.launches(id).unwrap_or_default();
+        old.reverse();
+        for l in old.into_iter().filter(|l| l.at != s.at) {
+            let past = Session {
+                at: l.at,
+                secs: l.duration_secs,
+                outcome: l.outcome,
+                message: l.message,
+                world: None,
+            };
+            lines.push_str(&serde_json::to_string(&past).unwrap_or_default());
+            lines.push('\n');
+        }
+    }
+    lines.push_str(&serde_json::to_string(s).map_err(|e| Error::invalid(e.to_string()))?);
+    lines.push('\n');
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .at(&path)?;
+    f.write_all(lines.as_bytes()).at(&path)
+}
+
+/// Статистика сборки.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Stats {
+    /// Сыграно всего, секунды.
+    pub secs: u64,
+    pub sessions: usize,
+    pub crashes: usize,
+    pub first_at: Option<u64>,
+    pub last_at: Option<u64>,
+    /// Миры по времени игры, больше первыми: (название, секунды).
+    pub worlds: Vec<(String, u64)>,
+}
+
+pub fn stats(data: &DataDir, id: &str) -> Stats {
+    use crate::instance::LaunchOutcome;
+    let all = sessions(data, id);
+    let mut worlds: BTreeMap<String, u64> = BTreeMap::new();
+    let mut st = Stats::default();
+    for s in &all {
+        if s.outcome == LaunchOutcome::FailedToStart {
+            continue;
+        }
+        st.secs += s.secs;
+        st.sessions += 1;
+        if s.outcome == LaunchOutcome::Crashed {
+            st.crashes += 1;
+        }
+        st.first_at = Some(st.first_at.map_or(s.at, |f| f.min(s.at)));
+        st.last_at = Some(st.last_at.map_or(s.at, |l| l.max(s.at)));
+        if let Some(w) = &s.world {
+            *worlds.entry(w.clone()).or_default() += s.secs;
+        }
+    }
+    st.worlds = worlds.into_iter().collect();
+    st.worlds.sort_by_key(|w| std::cmp::Reverse(w.1));
+    st
 }
 
 /// Сборка в истории — для фильтра «История» на вкладке «Сборки».
@@ -516,6 +704,31 @@ pub fn items(store: &InstanceStore) -> Vec<Item> {
         })
         .collect();
     out.sort_by_key(|i| (i.alive, std::cmp::Reverse(i.last_at)));
+    out
+}
+
+/// Статистика всех сборок, где играли, — и живых, и удалённых: (id, название, статистика).
+pub fn stats_all(store: &InstanceStore) -> Vec<(String, String, Stats)> {
+    let data = store.data();
+    let Ok(rd) = std::fs::read_dir(root(data)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, String, Stats)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_string_lossy().into_owned();
+            let st = stats(data, &id);
+            if st.sessions == 0 {
+                return None;
+            }
+            let name = store.get(&id).map(|i| i.name).ok().or_else(|| {
+                let last = *entries(data, &id).last()?;
+                read(data, &id, last).ok().map(|r| r.instance.name)
+            })?;
+            Some((id, name, st))
+        })
+        .collect();
+    out.sort_by_key(|o| std::cmp::Reverse(o.2.secs));
     out
 }
 
@@ -680,6 +893,81 @@ mod tests {
         let p = store.game_dir(id).unwrap().join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, body).unwrap();
+    }
+
+    fn session(at: u64, outcome: crate::instance::LaunchOutcome, world: Option<&str>) -> Session {
+        Session {
+            at,
+            secs: 600,
+            outcome,
+            message: Some("Мод X сломал мир".into()),
+            world: world.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn crashes_show_what_helped_and_stats_count_time() {
+        use crate::instance::LaunchOutcome::*;
+        let store = tmp_store("crash");
+        let a = store
+            .create("Падает", "26.3", LoaderKind::Fabric, Some("0.19".into()))
+            .unwrap();
+        put(&store, &a.id, "mods/bad.jar", b"bad");
+        let mut before = build(&store, &a.id).unwrap();
+        before.at = 100;
+        std::fs::remove_file(store.game_dir(&a.id).unwrap().join("mods/bad.jar")).unwrap();
+        let mut after = build(&store, &a.id).unwrap();
+        after.at = 300;
+        let recipes = vec![(100, before), (300, after)];
+        let sessions = vec![
+            session(150, Crashed, None),
+            session(200, Crashed, None),
+            session(400, Success, Some("База")),
+            session(500, Crashed, None),
+        ];
+        let pts = crash_points(&sessions, &recipes);
+        assert_eq!(pts.len(), 2, "два падения подряд — одна отметка");
+        let c = pts[0].crash.as_ref().unwrap();
+        assert_eq!((c.count, c.fixed_at), (2, Some(400)));
+        assert!(
+            pts[0]
+                .changes
+                .iter()
+                .any(|ch| matches!(ch, Change::Removed { title, .. } if title == "bad.jar")),
+            "помогло — убрать bad.jar: {:?}",
+            pts[0].changes
+        );
+        assert_eq!(pts[1].crash.as_ref().unwrap().fixed_at, None);
+
+        for s in &sessions {
+            record_session(&store, &a.id, s).unwrap();
+        }
+        let st = stats(store.data(), &a.id);
+        assert_eq!((st.sessions, st.crashes, st.secs), (4, 3, 2400));
+        assert_eq!(st.worlds, vec![("База".to_string(), 600)]);
+        assert_eq!((st.first_at, st.last_at), (Some(150), Some(500)));
+        let _ = std::fs::remove_dir_all(store.data().root());
+    }
+
+    #[test]
+    fn any_two_entries_compare() {
+        let store = tmp_store("cmp");
+        let a = store
+            .create("Сравнение", "26.3", LoaderKind::Fabric, Some("0.19".into()))
+            .unwrap();
+        put(&store, &a.id, "mods/one.jar", b"1");
+        let t1 = record(&store, &a.id).unwrap().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        put(&store, &a.id, "mods/two.jar", b"2");
+        let t2 = record(&store, &a.id).unwrap().unwrap();
+        let ch = compare(store.data(), &a.id, t2, t1).unwrap();
+        assert!(
+            ch.iter()
+                .any(|c| matches!(c, Change::Added { title, .. } if title == "two.jar")),
+            "{ch:?}"
+        );
+        assert!(compare(store.data(), &a.id, t1, t1).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(store.data().root());
     }
 
     #[test]

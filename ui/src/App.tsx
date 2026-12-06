@@ -19,7 +19,8 @@ import { Avatar } from "./ui/Avatar";
 import { PauseButton, progressOf } from "./ui/common";
 import { Icon } from "./ui/icons";
 import { UpdateNotice } from "./ui/UpdateNotice";
-import { DialogProvider } from "./ui/Dialog";
+import { DialogProvider, useDialog } from "./ui/Dialog";
+import { askCopyDir } from "./ui/BackupCopy";
 import { nick, path, setStreamer, useStreamer } from "./streamer";
 import { markRead, pushNote, setNotifyPrefs, useNotes, type JumpTarget } from "./notify";
 import { useGameWindow } from "./ui/GameWindow";
@@ -83,6 +84,7 @@ function useSettingLabels() {
 }
 
 function Shell() {
+  const dialog = useDialog();
   useSettingLabels();
   const streamer = useStreamer();
   const states = useLaunches();
@@ -170,14 +172,14 @@ function Shell() {
       setRelease(r);
       pushNote({ kind: "info", title: src("Вышла новая версия Axel' {0}", r.version) });
     }).catch(() => {});
-    const off = listen("launch-finished", () => refresh());
+    const off = listen("launch-finished", () => { refresh(); askCopyDir(dialog); });
     // Esc — назад к профилю. Enter (играть) — ниже, ему нужен выбранный профиль.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !typing(e)) setScreen("profile");
     };
     window.addEventListener("keydown", onKey);
     return () => { off.then((f) => f()); window.removeEventListener("keydown", onKey); };
-  }, [refresh, refreshAccounts]);
+  }, [refresh, refreshAccounts, dialog]);
 
   // Окно во время игры, уведомления системы и трей.
   const jumpTo = useCallback((j: JumpTarget) => {

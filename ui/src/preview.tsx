@@ -98,6 +98,8 @@ mockIPC((cmd, args) => {
     case "friends_add": return { key: "k9", uid: "QQQQQ2WWWW3EEEE", nick: "Friend", at: 0 };
     case "friends_accept": case "friends_decline": case "friends_remove": case "friends_invite": return null;
     case "world_shares": return shared;
+    case "backup_copy_pending": return false;
+    case "backup_copy_resolve": return null;
     case "world_share_start": { const s = { id: a.id, folder: a.folder, code: "K7M2QX4WBN8T", offer: { folder: a.folder, name: "Новый мир", version_name: "1.21.1", size: 48_000_000, sha256: "a".repeat(64) } }; shared = [...shared, s]; return s; }
     case "world_share_stop": shared = shared.filter((s) => s.folder !== a.folder); return null;
     case "world_peek": return { folder: "Остров", name: "Остров с другом", version_name: "1.20.1", size: 182_000_000, sha256: "b".repeat(64) };
@@ -110,8 +112,8 @@ mockIPC((cmd, args) => {
     case "server_set_tags": return null;
     case "disk_usage": return { total: 1_480_000_000, parts: [{ label: "Миры", size: 820_000_000 }, { label: "Моды", size: 410_000_000 }, { label: "Ресурспаки и шейдеры", size: 160_000_000 }, { label: "Снимки модов", size: 70_000_000 }, { label: "Скриншоты", size: 20_000_000 }] };
     case "list_accounts": return withAccount ? [{ provider: "microsoft", uuid: "0123", name: "Steve_Builder", owns_java_edition: true, checked_at: now }, ...(params.has("ely") ? [{ provider: "elyby", uuid: "0456", name: "Alex_Ely", owns_java_edition: false, checked_at: now }] : [])] : [];
-    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 2048, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
-    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 0, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
+    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 2048, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
+    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 0, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
     case "save_global_settings": return null;
     case "launch_settings": {
       const i = instances.find((x) => x.id === a.id)!;

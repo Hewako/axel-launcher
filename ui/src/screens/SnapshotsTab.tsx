@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { HistoryMap } from "../ui/HistoryMap";
 import { pressable } from "../ui/common";
 import { errText, relTime, sizeText, snapshots, worldShare, type SharedWorld, type Instance, type JournalEntry, type SnapshotDiff, type SnapshotInfo, type WorldBackup, type WorldInfo, type ForeignWorld } from "../api";
+import { askCopyDir } from "../ui/BackupCopy";
 import { useDialog } from "../ui/Dialog";
 import { ReceiveWorld, SharedCode } from "../ui/WorldShare";
 import { Icon } from "../ui/icons";
@@ -261,6 +262,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
                     <button className="btn" disabled={running || busy !== ""} onClick={() => act(`w${w.folder}`, async () => {
                       const b = await snapshots.backupWorld(inst.id, w.folder);
                       await dialog.alert(t("Бэкап готов"), `${w.name}: ${sizeText(b.size)}.`);
+                      await askCopyDir(dialog);
                     }, t("Бэкап не создан"))}>{busy === `w${w.folder}` ? t("Сохраняем…") : t("Сделать бэкап")}</button>
                   </div>
                 </div>
