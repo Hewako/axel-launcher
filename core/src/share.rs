@@ -139,27 +139,40 @@ impl Offer {
 // ── Хозяин ──────────────────────────────────────────────────────────────────────────────
 
 /// Сборка, которую хозяин комнаты даёт скопировать.
+/// Знакомство в комнате (1.1.1): получает игрока-гостя, отвечает собой (хозяином).
+pub type MeetFn =
+    Arc<dyn Fn(crate::friends::Person) -> Option<crate::friends::Person> + Send + Sync>;
+
 pub struct Host {
     store: InstanceStore,
-    id: String,
+    /// Сборка, которую можно скопировать; `None` — хозяин сборкой не делится.
+    id: Option<String>,
+    meet: Option<MeetFn>,
     /// Файлы последнего отданного рецепта: SHA-1 → путь. Отдаются только они.
     files: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl Host {
-    pub fn new(data: DataDir, id: &str) -> Result<Arc<Self>> {
-        crate::instance::validate_id(id)?;
+    pub fn new(data: DataDir, id: Option<&str>, meet: Option<MeetFn>) -> Result<Arc<Self>> {
+        if let Some(id) = id {
+            crate::instance::validate_id(id)?;
+        }
         Ok(Arc::new(Self {
             store: InstanceStore::new(data),
-            id: id.to_string(),
+            id: id.map(str::to_string),
+            meet,
             files: Mutex::new(HashMap::new()),
         }))
     }
 
     /// Рецепт сборки сейчас (сборка могла измениться с прошлого запроса).
     pub fn offer(&self) -> Result<Offer> {
-        let recipe = history::build(&self.store, &self.id)?;
-        let game = self.store.game_dir(&self.id)?;
+        let id = self
+            .id
+            .as_deref()
+            .ok_or_else(|| Error::invalid("Хозяин комнаты не делится сборкой."))?;
+        let recipe = history::build(&self.store, id)?;
+        let game = self.store.game_dir(id)?;
         let mut map = HashMap::new();
         for f in &recipe.files {
             map.insert(f.sha1.clone(), game.join(&f.path));
@@ -186,7 +199,7 @@ impl Host {
         *self.files.lock().unwrap() = map;
         let inst = recipe.instance;
         Ok(Offer {
-            host_id: self.id.clone(),
+            host_id: id.to_string(),
             name: inst.name,
             game_version: inst.game_version,
             loader: inst.loader,
@@ -274,6 +287,15 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(host: Arc<Host>, code: &st
             }
             Err(_) => {}
         }
+    } else if let Some(json) = req.strip_prefix("I ") {
+        // Знакомство: гость прислал себя, отвечаем собой.
+        let me = serde_json::from_str(json)
+            .ok()
+            .and_then(|p| host.meet.as_ref().and_then(|m| m(p)));
+        let _ = match me {
+            Some(me) => send(&mut s, b'+', &serde_json::to_vec(&me).unwrap_or_default()).await,
+            None => send(&mut s, b'-', b"no friends").await,
+        };
     } else if let Some(sha1) = req.strip_prefix("F ") {
         let Some(path) = host.file(sha1) else {
             let _ = send(&mut s, b'-', b"no such file").await;
@@ -297,7 +319,8 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(host: Arc<Host>, code: &st
 async fn read_line<S: AsyncRead + Unpin>(s: &mut S) -> std::io::Result<String> {
     let mut out = Vec::new();
     let mut b = [0u8; 1];
-    while out.len() < 128 {
+    // Запрос знакомства несёт ник и ключ в JSON — поэтому до 1024 байт.
+    while out.len() < 1024 {
         s.read_exact(&mut b).await?;
         if b[0] == b'\n' {
             return String::from_utf8(out).map_err(std::io::Error::other);
@@ -341,6 +364,25 @@ async fn ask(
         return Err(share_err(String::from_utf8_lossy(&msg)));
     }
     Ok((r, len))
+}
+
+/// Познакомиться с хозяином комнаты: отправить себя, получить его.
+pub async fn introduce(
+    remote: &crate::room::Remote,
+    code: &str,
+    me: &crate::friends::Person,
+) -> Result<crate::friends::Person> {
+    let json = serde_json::to_string(me).map_err(|e| Error::parse("игрок", e))?;
+    let (r, len) = ask(remote, code, &format!("I {json}")).await?;
+    if len > 4096 {
+        return Err(share_err("ответ слишком большой"));
+    }
+    let mut body = Vec::new();
+    r.take(len)
+        .read_to_end(&mut body)
+        .await
+        .map_err(share_err)?;
+    serde_json::from_slice(&body).map_err(|e| Error::parse("хозяин комнаты", e))
 }
 
 /// Получить рецепт сборки хозяина.
@@ -729,7 +771,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         }
-        let host = Host::new(data, &a.id).unwrap();
+        let host = Host::new(data, Some(&a.id), None).unwrap();
         let o = host.offer().unwrap();
         assert_eq!(o.name, "Моды");
         assert_eq!(o.files.len(), 2);
@@ -799,7 +841,7 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         }
-        let host = Host::new(data.clone(), &a.id).unwrap();
+        let host = Host::new(data.clone(), Some(&a.id), None).unwrap();
         let code = "K7M2QX4WBN8T".to_string();
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
@@ -876,5 +918,46 @@ mod tests {
             "настройки гостя не трогаются"
         );
         assert!(!changes(&store, &done.instance.id, &offer).unwrap().any());
+    }
+
+    /// Знакомство в комнате: гость отправляет себя, хозяин отвечает собой; без сборки
+    /// «Скопировать» честно говорит, что хозяин не делится.
+    #[tokio::test]
+    async fn guest_and_host_meet() {
+        use crate::friends::Person;
+        let root = std::env::temp_dir().join(format!("axel-share-meet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = DataDir::open(&root).unwrap();
+        let met = Arc::new(Mutex::new(Vec::new()));
+        let m = met.clone();
+        let meet: MeetFn = Arc::new(move |p: Person| {
+            m.lock().unwrap().push(p);
+            Some(Person {
+                key: "host".into(),
+                uid: "H".into(),
+                nick: "Хозяин".into(),
+                at: 0,
+            })
+        });
+        let host = Host::new(data, None, Some(meet)).unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let h = host.clone();
+                tokio::spawn(async move { serve(h, "K7M2QX4WBN8T", s).await });
+            }
+        });
+        let remote = crate::room::Remote::Lan(addr);
+        let me = Person {
+            key: "guest".into(),
+            uid: "G".into(),
+            nick: "Гость с очень длинным ником".repeat(4),
+            at: 0,
+        };
+        let host_p = introduce(&remote, "K7M2QX4WBN8T", &me).await.unwrap();
+        assert_eq!(host_p.nick, "Хозяин");
+        assert_eq!(met.lock().unwrap()[0].key, "guest");
+        assert!(fetch_offer(&remote, "K7M2QX4WBN8T").await.is_err());
     }
 }

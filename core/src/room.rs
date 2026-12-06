@@ -25,7 +25,7 @@ pub const DISCOVERY_PORT: u16 = 47815;
 const LAN_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 2, 60);
 const LAN_PORT: u16 = 4445;
 /// Без 0/O и 1/I, чтобы код не путали при диктовке.
-const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub(crate) const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// Длина кода комнаты: 12 знаков из 32 — 60 бит, перебором не подобрать даже для кода,
 /// закреплённого за хозяином навсегда (решение владельца 05.12.2026, раньше было 5).
 pub const CODE_LEN: usize = 12;

@@ -23,6 +23,8 @@ struct AppState {
     room: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// Сборки, для которых уже ждёт запись истории (несколько правок подряд — одна запись).
     history_pending: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Узел друзей (1.1.1): поднимается в фоне при запуске, без интернета — `None`.
+    friends: Arc<Mutex<Option<Arc<axel_core::friends::Node>>>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -108,10 +110,20 @@ fn start_host(
     code: &str,
     instance: Option<String>,
 ) -> CmdResult<()> {
-    let share = match instance {
-        Some(id) => Some(axel_core::share::Host::new(state.data.clone(), &id).map_err(err)?),
-        None => None,
-    };
+    // Знакомство: гость попадает в «Недавние игроки», интерфейс показывает его с кнопкой
+    // «Добавить в друзья» (событие `room-met`), в ответ гость получает нас.
+    let slot = state.friends.clone();
+    let emitter = app.clone();
+    let meet: axel_core::share::MeetFn = Arc::new(move |guest| {
+        let node = slot.lock().unwrap().clone()?;
+        node.met(guest.clone());
+        let _ = emitter.emit("room-met", &guest);
+        Some(node.me())
+    });
+    let share = Some(
+        axel_core::share::Host::new(state.data.clone(), instance.as_deref(), Some(meet))
+            .map_err(err)?,
+    );
     let c = code.to_string();
     start_room(app, state, move |ev| {
         Box::pin(axel_core::room::host(c, ev, share))
@@ -152,6 +164,25 @@ async fn room_offer(code: String) -> CmdResult<axel_core::share::Summary> {
         .await
         .map_err(err)?;
     Ok(offer.summary())
+}
+
+/// Познакомиться с хозяином комнаты: он попадает в «Недавние игроки». `None` — у кого-то из
+/// двоих друзья не подключены (нет интернета или старая версия Axel').
+#[tauri::command]
+async fn room_meet(
+    state: State<'_, AppState>,
+    code: String,
+) -> CmdResult<Option<axel_core::friends::Person>> {
+    let code = axel_core::room::normalize_code(&code).ok_or("Неверный код комнаты")?;
+    let Some(node) = state.friends.lock().unwrap().clone() else {
+        return Ok(None);
+    };
+    let remote = axel_core::room::locate(&code).await.map_err(err)?;
+    let Ok(host) = axel_core::share::introduce(&remote, &code, &node.me()).await else {
+        return Ok(None);
+    };
+    node.met(host.clone());
+    Ok(node.book().recent.into_iter().find(|p| p.key == host.key))
 }
 
 /// Скопировать сборку хозяина комнаты 1:1; `groups` — что ещё взять кроме модов.
@@ -604,6 +635,9 @@ fn global_settings_default() -> GlobalSettings {
 fn save_global_settings(state: State<AppState>, settings: GlobalSettings) -> CmdResult<()> {
     settings.save(&state.data).map_err(err)?;
     axel_core::download::throttle().set_limit_kbps(settings.download_limit_kbps.into());
+    if let Some(node) = state.friends.lock().unwrap().clone() {
+        node.set_show(settings.show_presence);
+    }
     Ok(())
 }
 
@@ -687,7 +721,28 @@ fn launch_instance(
     let registry = state.registry.clone();
     let emitter = app.clone();
     let event_id = id.clone();
+    // Где играем — для друзей: сборка и сервер, если заходим сразу на него.
+    let friends = state.friends.clone();
+    let playing = InstanceStore::new(data.clone())
+        .get(&id)
+        .map(|i| i.name)
+        .unwrap_or_else(|_| id.clone());
+    let server = match &quick_play {
+        Some(QuickPlay::Multiplayer(addr)) => Some(addr.clone()),
+        _ => None,
+    };
     let emit: launch::LaunchEventFn = Arc::new(move |event| {
+        let presence = match &event {
+            LaunchEvent::Started { .. } => Some(axel_core::friends::Presence {
+                playing: Some(playing.clone()),
+                server: server.clone(),
+            }),
+            LaunchEvent::Exited { .. } => Some(axel_core::friends::Presence::default()),
+            _ => None,
+        };
+        if let (Some(p), Some(node)) = (presence, friends.lock().unwrap().clone()) {
+            node.set_presence(p);
+        }
         let _ = emitter.emit(
             "launch-event",
             LaunchPayload {
@@ -836,7 +891,11 @@ async fn account_skin(state: State<'_, AppState>, key: String) -> CmdResult<Opti
 fn set_default_account(state: State<AppState>, key: String) -> CmdResult<()> {
     let mut g = GlobalSettings::load(&state.data).map_err(err)?;
     g.default_account = Some(key);
-    g.save(&state.data).map_err(err)
+    g.save(&state.data).map_err(err)?;
+    if let Some(node) = state.friends.lock().unwrap().clone() {
+        node.set_nick(my_nick(&state.data));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2471,6 +2530,160 @@ fn main_window(app: tauri::AppHandle, action: String) -> CmdResult<()> {
     }
 }
 
+// ---------- Друзья (1.1.1) ----------
+
+/// Ник для друзей — аккаунта по умолчанию (или первого).
+fn my_nick(data: &DataDir) -> String {
+    let g = GlobalSettings::load(data).unwrap_or_default();
+    let accounts = AccountStore::new(data, &KeyringStore)
+        .list()
+        .unwrap_or_default();
+    accounts
+        .iter()
+        .find(|a| g.default_account.as_deref() == Some(a.key().as_str()))
+        .or(accounts.first())
+        .map_or_else(|| "Player".into(), |a| a.name.clone())
+}
+
+/// Поднять узел друзей в фоне; события — `friend-event`.
+fn start_friends(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let (data, slot) = (state.data.clone(), state.friends.clone());
+    let emitter = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let show = GlobalSettings::load(&data)
+            .map(|g| g.show_presence)
+            .unwrap_or(true);
+        let on_event: axel_core::friends::EventFn = Arc::new(move |e| {
+            let _ = emitter.emit("friend-event", e);
+        });
+        if let Ok(node) =
+            axel_core::friends::Node::start(data.clone(), my_nick(&data), show, on_event).await
+        {
+            *slot.lock().unwrap() = Some(node);
+        }
+    });
+}
+
+fn friends_node(state: &AppState) -> CmdResult<Arc<axel_core::friends::Node>> {
+    state
+        .friends
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "Друзья ещё подключаются, попробуйте через минуту".into())
+}
+
+#[derive(Serialize)]
+struct FriendsInfo {
+    /// Свой UID; `None`, пока узел не поднялся.
+    uid: Option<String>,
+    book: axel_core::friends::Book,
+}
+
+#[tauri::command]
+fn friends_info(state: State<AppState>) -> FriendsInfo {
+    let node = state.friends.lock().unwrap().clone();
+    match node {
+        Some(n) => FriendsInfo {
+            uid: Some(n.uid()),
+            book: n.book(),
+        },
+        None => FriendsInfo {
+            uid: None,
+            book: axel_core::friends::Book::load(&state.data),
+        },
+    }
+}
+
+#[tauri::command]
+async fn friends_add(
+    state: State<'_, AppState>,
+    uid: String,
+) -> CmdResult<axel_core::friends::Person> {
+    friends_node(&state)?.add(&uid).await.map_err(err)
+}
+
+#[tauri::command]
+async fn friends_accept(state: State<'_, AppState>, key: String) -> CmdResult<()> {
+    friends_node(&state)?.accept(&key).await.map_err(err)
+}
+
+#[tauri::command]
+fn friends_decline(state: State<AppState>, key: String) -> CmdResult<()> {
+    friends_node(&state)?.decline(&key);
+    Ok(())
+}
+
+#[tauri::command]
+async fn friends_remove(state: State<'_, AppState>, key: String) -> CmdResult<()> {
+    friends_node(&state)?.remove(&key).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn friends_invite(state: State<'_, AppState>, key: String, code: String) -> CmdResult<()> {
+    friends_node(&state)?.invite(&key, &code).await.map_err(err)
+}
+
+#[derive(Serialize)]
+struct FriendStatus {
+    key: String,
+    online: bool,
+    playing: Option<String>,
+    server: Option<String>,
+    /// Название сервера, если он есть в списке серверов одной из ваших сборок.
+    known_server: Option<String>,
+}
+
+/// Адрес сервера без порта по умолчанию и без регистра: `Mc.Example.org:25565` = `mc.example.org`.
+fn server_key(addr: &str) -> String {
+    let a = addr.trim().to_ascii_lowercase();
+    a.strip_suffix(":25565").map(str::to_string).unwrap_or(a)
+}
+
+/// Серверы из списков всех сборок: адрес → название.
+fn my_servers(data: &DataDir) -> std::collections::HashMap<String, String> {
+    let store = InstanceStore::new(data.clone());
+    let mut out = std::collections::HashMap::new();
+    for inst in store.list().map(|(l, _)| l).unwrap_or_default() {
+        let Ok(game) = store.game_dir(&inst.id) else {
+            continue;
+        };
+        for s in axel_core::servers::read(&game).unwrap_or_default() {
+            out.entry(server_key(&s.ip)).or_insert(s.name);
+        }
+    }
+    out
+}
+
+/// Статус друзей (опрашивается раз в минуту).
+#[tauri::command]
+async fn friends_statuses(state: State<'_, AppState>) -> CmdResult<Vec<FriendStatus>> {
+    let node = friends_node(&state)?;
+    let list = node.statuses().await;
+    let servers = my_servers(&state.data);
+    Ok(list
+        .into_iter()
+        .map(|(key, st)| {
+            let (online, p) = match st {
+                Some((_, p)) => (true, p),
+                None => (false, Default::default()),
+            };
+            FriendStatus {
+                key,
+                online,
+                known_server: p
+                    .server
+                    .as_deref()
+                    .and_then(|s| servers.get(&server_key(s)).cloned()),
+                playing: p.playing,
+                server: p.server,
+            }
+        })
+        .collect())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -2557,7 +2770,9 @@ pub fn run() {
                 login_cancel: Mutex::new(None),
                 room: Mutex::new(None),
                 history_pending: Arc::default(),
+                friends: Arc::default(),
             });
+            start_friends(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2598,6 +2813,14 @@ pub fn run() {
             remove_account,
             account_avatar,
             set_default_account,
+            room_meet,
+            friends_info,
+            friends_add,
+            friends_accept,
+            friends_decline,
+            friends_remove,
+            friends_invite,
+            friends_statuses,
             microsoft_start,
             microsoft_finish,
             ely_login,

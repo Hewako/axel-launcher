@@ -16,6 +16,7 @@ pub mod diagnostics;
 pub mod download;
 pub mod error;
 pub mod filestore;
+pub mod friends;
 pub mod history;
 pub mod import;
 pub mod install;

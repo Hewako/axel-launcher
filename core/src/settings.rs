@@ -444,6 +444,9 @@ pub struct GlobalSettings {
     /// Последняя комната, куда заходили гостем: код подставляется сам.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_room_code: Option<String>,
+    /// «Показывать друзьям, где я играю» (1.1.1): по умолчанию включено.
+    #[serde(default = "yes")]
+    pub show_presence: bool,
 }
 
 fn default_channel() -> String {
@@ -499,6 +502,7 @@ impl Default for GlobalSettings {
             update_channel: default_channel(),
             room_code: None,
             last_room_code: None,
+            show_presence: true,
         }
     }
 }

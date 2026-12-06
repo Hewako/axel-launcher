@@ -666,3 +666,12 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .acctlbl img, .acctlbl canvas { border-radius: 4px; }
 
 .kv dd.warn-text { color: var(--warn); }
+
+/* Игроки в комнате (1.1.1) */
+.room-players { display: grid; gap: 6px; margin: 4px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.room-players h3 { margin: 0; font-weight: 500; }
+.room-players .row { align-items: center; gap: 8px; min-height: 32px; }
+.row > .grow { flex: 1; min-width: 0; }
+.fr-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 24px; }
+@media (max-width: 760px) { .fr-top { grid-template-columns: minmax(0, 1fr); } }
+.friends h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }

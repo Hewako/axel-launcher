@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import type { Instance, LoaderKind } from "./api";
+import { friends, type Person } from "./friends";
 
 export type CopyGroup = "config" | "servers" | "scripts";
 /** Сборка хозяина комнаты, коротко. */
@@ -28,8 +29,8 @@ type CoreEvent =
 
 export type RoomState =
   | { role: "none"; error?: string }
-  | { role: "host"; code: string; world?: string; guests: number; internet?: boolean }
-  | { role: "guest"; code: string; world?: string; internet?: boolean; lost?: boolean };
+  | { role: "host"; code: string; world?: string; guests: number; internet?: boolean; players?: Person[] }
+  | { role: "guest"; code: string; world?: string; internet?: boolean; lost?: boolean; players?: Person[] };
 
 let state: RoomState = { role: "none" };
 const subs = new Set<(s: RoomState) => void>();
@@ -43,9 +44,24 @@ listen<CoreEvent>("room-event", ({ payload: e }) => {
   else if (state.role === "host" && e.kind === "world_open") set({ ...state, world: e.motd });
   else if (state.role === "host" && e.kind === "internet") set({ ...state, internet: e.ok });
   else if (state.role === "host" && e.kind === "guest_found" && !seen.has(e.ip)) { seen.add(e.ip); set({ ...state, guests: seen.size }); }
-  else if (state.role === "guest" && e.kind === "joined") set({ ...state, world: e.motd, internet: e.internet, lost: false });
+  else if (state.role === "guest" && e.kind === "joined") {
+    // Знакомство с хозяином — один раз за вход в комнату: он попадёт в «Недавние игроки».
+    if (!state.players) meet(state.code);
+    set({ ...state, world: e.motd, internet: e.internet, lost: false, players: state.players ?? [] });
+  }
   else if (state.role === "guest" && e.kind === "lost") set({ ...state, world: undefined, lost: true });
 }).catch(() => {});
+
+const addPlayer = (p: Person) => {
+  if (state.role === "none") return;
+  set({ ...state, players: [p, ...(state.players ?? []).filter((x) => x.key !== p.key)] });
+  friends.reload();
+};
+const meet = (code: string) => {
+  invoke<Person | null>("room_meet", { code }).then((p) => { if (p && state.role === "guest" && state.code === code) addPlayer(p); }).catch(() => {});
+};
+// Хозяин: гость познакомился с нами.
+listen<Person>("room-met", ({ payload: p }) => { if (state.role === "host") addPlayer(p); }).catch(() => {});
 
 export const room = {
   create: async (instance?: string) => { seen.clear(); hostInstance = instance; set({ role: "host", code: await invoke<string>("room_create", { instance }), guests: 0 }); },

@@ -85,6 +85,17 @@ mockIPC((cmd, args) => {
     case "room_copy": return { instance: instances[0], missing: [], blocked: [] };
     case "room_join": return String(a.code).toUpperCase().replace(/-/g, "");
     case "room_changes": return instances.find((i) => i.id === a.instance)?.shared_from?.room === a.code ? { added: 3, removed: 1, order: true } : null;
+    case "friends_info": return { uid: "K7M2QX4WBN8TR3D", book: {
+      friends: [{ key: "k1", uid: "A1B2CD3EFG4HJ5K", nick: "Lena_Craft", at: 1764900000 }, { key: "k2", uid: "Z9Y8XW7VU6TS5RQ", nick: "Bobr", at: 1764800000 }],
+      incoming: [{ key: "k3", uid: "QWERT2YUP3ASDFG", nick: "Steve_42", at: 1765000000 }],
+      outgoing: [{ key: "k4", uid: "MNBVC2XZLK3JHGF", nick: "Alex", at: 1765000000 }],
+      recent: [{ key: "k5", uid: "PLMKO2NJIB3HUVG", nick: "Notch_fan", at: 1764990000 }, { key: "k1", uid: "A1B2CD3EFG4HJ5K", nick: "Lena_Craft", at: 1764900000 }] } };
+    case "friends_statuses": return [
+      { key: "k1", online: true, playing: "Техно 1.21", server: "mc.example.org", known_server: "Наш сервер" },
+      { key: "k2", online: false, playing: null, server: null, known_server: null }];
+    case "friends_add": return { key: "k9", uid: "QQQQQ2WWWW3EEEE", nick: "Friend", at: 0 };
+    case "friends_accept": case "friends_decline": case "friends_remove": case "friends_invite": return null;
+    case "room_meet": return { key: "k5", uid: "PLMKO2NJIB3HUVG", nick: "Notch_fan", at: 0 };
     case "room_diagnose": return new Promise((ok) => setTimeout(() => ok({ lan: ["192.168.1.34"], vpn: ["utun4"], port: true, catalog: true, relay: false, windows: false }), 600));
     case "room_update": return { instance: instances[0], missing: [], blocked: [] };
     case "room_leave": return null;
@@ -92,8 +103,8 @@ mockIPC((cmd, args) => {
     case "server_set_tags": return null;
     case "disk_usage": return { total: 1_480_000_000, parts: [{ label: "Миры", size: 820_000_000 }, { label: "Моды", size: 410_000_000 }, { label: "Ресурспаки и шейдеры", size: 160_000_000 }, { label: "Снимки модов", size: 70_000_000 }, { label: "Скриншоты", size: 20_000_000 }] };
     case "list_accounts": return withAccount ? [{ provider: "microsoft", uuid: "0123", name: "Steve_Builder", owns_java_edition: true, checked_at: now }, ...(params.has("ely") ? [{ provider: "elyby", uuid: "0456", name: "Alex_Ely", owns_java_edition: false, checked_at: now }] : [])] : [];
-    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 2048, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable" };
-    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 0, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable" };
+    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 2048, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
+    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, download_limit_kbps: 0, check_launcher_updates: true, trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
     case "save_global_settings": return null;
     case "launch_settings": {
       const i = instances.find((x) => x.id === a.id)!;

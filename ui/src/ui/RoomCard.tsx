@@ -4,6 +4,8 @@ import { prettyCode, room, useRoom, type BuildChanges, type BuildOffer, type Cop
 import { Icon } from "./icons";
 import { t } from "../i18n";
 import { Modal, useDialog } from "./Dialog";
+import { friends, useFriends, type Person } from "../friends";
+import { nick, useStreamer } from "../streamer";
 
 /** «Игра с друзьями»: комната по коду, в одной сети или через интернет. `inst` — сборка, которую
  *  гости смогут скопировать (или копия сборки хозяина у гостя); `onCopied` — открыть копию. */
@@ -90,11 +92,40 @@ export function RoomCard({ inst, onCopied }: { inst?: Instance; onCopied?: (i: I
           </p>
         </>
       )}
+      {r.role !== "none" && r.players && r.players.length > 0 && <Players list={r.players} />}
       {err && <div className="alert err"><span>{err}</span></div>}
       <button className="btn link small" onClick={() => setChecking(true)}>{t("Проверить связь")}</button>
       {checking && <NetCheck onClose={() => setChecking(false)} />}
       {copying && r.role === "guest" && <CopyBuild code={r.code} onClose={() => setCopying(false)} onDone={(i) => { setCopying(false); onCopied?.(i); }} />}
     </section>
+  );
+}
+
+/** Игроки в комнате с кнопкой «Добавить в друзья». */
+function Players({ list }: { list: Person[] }) {
+  const f = useFriends();
+  const streamer = useStreamer();
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <div className="room-players">
+      <h3 className="small muted">{t("В комнате")}</h3>
+      {list.map((p) => {
+        const friend = f.book.friends.some((x) => x.key === p.key);
+        const sent = f.book.outgoing.some((x) => x.key === p.key);
+        return (
+          <div className="row" key={p.key}>
+            <b className="grow">{nick(p.nick, streamer) ?? p.nick}</b>
+            {friend ? <span className="badge ok">{t("в друзьях")}</span>
+              : <button className="btn small" disabled={sent || busy !== ""}
+                  onClick={() => { setBusy(p.key); setError(""); friends.add(p.uid).catch((e) => setError(errText(e))).finally(() => setBusy("")); }}>
+                  {sent ? t("Заявка отправлена") : busy === p.key ? t("Отправляем…") : t("Добавить в друзья")}
+                </button>}
+          </div>
+        );
+      })}
+      {error && <div className="alert err"><span>{error}</span></div>}
+    </div>
   );
 }
 

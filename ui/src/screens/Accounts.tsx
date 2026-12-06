@@ -5,6 +5,7 @@ import { Avatar } from "../ui/Avatar";
 import { Modal, useDialog } from "../ui/Dialog";
 import { nick, useStreamer } from "../streamer";
 import { t } from "../i18n";
+import { prettyUid, useFriends } from "../friends";
 
 function MicrosoftLogin({ onClose, onDone }: { onClose: () => void; onDone: (a: AccountRef) => void }) {
   const [code, setCode] = useState<DeviceCode | null>(null);
@@ -95,6 +96,8 @@ function ElyLogin({ onClose, onDone }: { onClose: () => void; onDone: (a: Accoun
 
 export function Accounts({ info, accounts, defaultKey, onChanged, instances, onInstance }: { info: AppInfo; accounts: AccountRef[]; defaultKey?: string; onChanged: () => void; instances: Instance[]; onInstance: (i: Instance) => void }) {
   const streamer = useStreamer();
+  const { uid } = useFriends();
+  const [uidCopied, setUidCopied] = useState(false);
   const [skin, setSkin] = useState<Record<string, string | null>>({});
   const showSkin = (key: string) => {
     if (key in skin) return;
@@ -193,6 +196,16 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
         </div>
       )}
       {!verified && <p className="muted small">{t("Ely.by станет доступен после входа в Microsoft-аккаунт с купленной игрой.")}</p>}
+      </section>
+      <section className="card" aria-labelledby="acc-uid">
+        <h2 id="acc-uid">{t("UID для друзей")}</h2>
+        {uid ? (
+          <p className="row" style={{ gap: 10 }}>
+            <span className="mono" style={{ fontSize: 18, userSelect: "text" }}>{streamer ? "•••••-•••••-•••••" : prettyUid(uid)}</span>
+            <button className="btn" onClick={() => { navigator.clipboard?.writeText(prettyUid(uid)).then(() => { setUidCopied(true); setTimeout(() => setUidCopied(false), 1500); }).catch(() => {}); }}>{uidCopied ? t("Скопировано") : t("Скопировать")}</button>
+          </p>
+        ) : <p className="muted small">{t("Подключаемся… Без интернета друзья не работают.")}</p>}
+        <p className="small muted">{t("По этому UID друзья добавляют вас на вкладке «Друзья». Он один на этот компьютер и не меняется.")}</p>
       </section>
       {accounts.length > 0 && instances.some((i) => !i.archived) && (
         <section className="card" aria-labelledby="acc-map">

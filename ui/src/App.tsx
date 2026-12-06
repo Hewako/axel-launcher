@@ -25,9 +25,11 @@ import { markRead, pushNote, setNotifyPrefs, useNotes, type JumpTarget } from ".
 import { useGameWindow } from "./ui/GameWindow";
 import { src, syncLang, t, takeResume } from "./i18n";
 import { ALT, MOD, isMod } from "./keys";
+import { Friends } from "./screens/Friends";
+import { startFriendsPolling, useFriends } from "./friends";
 
 /** Профиль с вкладками или один из общих экранов, открытых с рельсы. */
-type Screen = "profile" | "all" | "catalog" | "logs" | "accounts" | "settings" | "new";
+type Screen = "profile" | "all" | "catalog" | "friends" | "logs" | "accounts" | "settings" | "new";
 
 function applyTheme(theme: string) {
   const dark = theme === "system" ? window.matchMedia("(prefers-color-scheme: dark)").matches : theme !== "light";
@@ -101,6 +103,10 @@ function Shell() {
   // «Позже» прячет только ленту — в «Настройки → О Axel'» новая версия остаётся видна.
   const [releaseHidden, setReleaseHidden] = useState(false);
   const notes = useNotes();
+  const fr = useFriends();
+  // Точка на «Друзьях»: заявки и приглашения, которые ждут ответа.
+  const friendsBadge = fr.book.incoming.length + fr.invites.length;
+  useEffect(() => startFriendsPolling(), []);
   // Сборку можно бросить в любое место окна: откроется «Новый профиль» с импортом (моды ловит ModsTab).
   const [dragging, setDragging] = useState(false);
   const [dropped, setDropped] = useState<{ path: string; n: number } | null>(null);
@@ -268,6 +274,8 @@ function Shell() {
           aria-current={screen === "all" ? "page" : undefined} onClick={() => setScreen("all")}><Icon name="grid" size={20} /><span className="rail-lbl" aria-hidden>{t("Сборки")}</span></button>
         <button className={`rail-btn ${screen === "catalog" ? "on" : ""}`} data-tour="catalog" aria-label={t("Каталог")} title={t("Каталог")} aria-current={screen === "catalog" ? "page" : undefined}
           onClick={() => { setCatalogFromProfile(false); setScreen("catalog"); }}><Icon name="search" size={20} /><span className="rail-lbl" aria-hidden>{t("Каталог")}</span></button>
+        <button className={`rail-btn ${screen === "friends" ? "on" : ""}`} aria-label={t("Друзья{0}", friendsBadge ? t(": новых {0}", friendsBadge) : "")} title={t("Друзья")} aria-current={screen === "friends" ? "page" : undefined}
+          onClick={() => setScreen("friends")}><Icon name="users" size={20} />{friendsBadge > 0 && <span className="adot" aria-hidden />}<span className="rail-lbl" aria-hidden>{t("Друзья")}</span></button>
         <div className="rail-space" />
         <div className="rail-div" aria-hidden />
         <div className="rail-tools">
@@ -312,6 +320,7 @@ function Shell() {
               onPack={(hit) => { setPack({ hit, n: Date.now() }); setScreen("new"); }} onNew={() => setScreen("new")}
               onBack={catalogFromProfile ? () => setScreen("profile") : undefined} />
           )}
+          {screen === "friends" && <Friends />}
           {screen === "logs" && <Logs instances={instances} states={states} id={selectedId} onPick={setSelectedId} />}
           {screen === "accounts" && <Accounts info={info} accounts={accounts} defaultKey={defaultKey} onChanged={refreshAccounts} instances={instances} onInstance={(i) => setInstances((list) => list.map((x) => (x.id === i.id ? i : x)))} />}
           {screen === "new" && (

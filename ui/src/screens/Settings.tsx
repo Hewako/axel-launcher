@@ -185,6 +185,9 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         <Row label={t("Режим стримера")} hint={t("скрывать ник, пути и адреса серверов на экране, в логах и в отчётах")} reset={reset("streamer_mode")}>
           <label className="row"><input type="checkbox" checked={s.streamer_mode} onChange={(e) => setS({ ...s, streamer_mode: e.target.checked })} /></label>
         </Row>
+        <Row label={t("Показывать друзьям, где я играю")} hint={t("друзья видят сборку и сервер; выключите — будут видеть только, что вы в сети")} reset={reset("show_presence")}>
+          <label className="row"><input type="checkbox" checked={s.show_presence} onChange={(e) => setS({ ...s, show_presence: e.target.checked })} /></label>
+        </Row>
           </Group>}
           {show("look") && <Group name={t("Внешний вид")}>
         <Row label={t("Акцентный цвет")} reset={reset("accent", true)}>
