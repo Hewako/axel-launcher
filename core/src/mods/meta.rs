@@ -222,6 +222,61 @@ pub fn adds_world_content(path: &Path) -> bool {
     })
 }
 
+/// Тексты мода по языкам: пространства имён (`assets/<ns>/lang/`) с английским и с русским файлом.
+#[derive(Debug, Default)]
+pub struct LangFiles {
+    pub english: std::collections::BTreeSet<String>,
+    pub russian: std::collections::BTreeSet<String>,
+}
+
+impl LangFiles {
+    fn add(&mut self, rel: &str) {
+        let parts: Vec<&str> = rel.split('/').collect();
+        let ["assets", ns, "lang", file] = parts[..] else {
+            return;
+        };
+        // Старые версии пишут `ru_RU.lang`, новые — `ru_ru.json`.
+        match file.to_lowercase().as_str() {
+            "en_us.json" | "en_us.lang" => self.english.insert(ns.to_string()),
+            "ru_ru.json" | "ru_ru.lang" => self.russian.insert(ns.to_string()),
+            _ => false,
+        };
+    }
+}
+
+/// Языковые файлы в JAR, ZIP или папке ресурспака. Нечитаемый файл — пустой результат.
+pub fn lang_files(path: &Path) -> LangFiles {
+    let mut out = LangFiles::default();
+    if path.is_dir() {
+        let Ok(namespaces) = std::fs::read_dir(path.join("assets")) else {
+            return out;
+        };
+        for ns in namespaces.flatten() {
+            let ns_name = ns.file_name().to_string_lossy().into_owned();
+            for f in std::fs::read_dir(ns.path().join("lang"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                out.add(&format!(
+                    "assets/{ns_name}/lang/{}",
+                    f.file_name().to_string_lossy()
+                ));
+            }
+        }
+        return out;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return out;
+    };
+    if let Ok(zip) = zip::ZipArchive::new(file) {
+        for n in zip.file_names().flatten() {
+            out.add(&n);
+        }
+    }
+    out
+}
+
 /// Вложенные моды Fabric (`jars: [{file: "META-INF/jars/x.jar"}]`).
 fn nested_fabric(zip: &mut zip::ZipArchive<std::fs::File>, text: &str) -> Vec<ModMeta> {
     #[derive(Deserialize)]
@@ -784,6 +839,30 @@ side="CLIENT"
         assert!(adds_world_content(&blocks));
         // Ресурсы, переопределяющие ванильные блоки, — не новый контент.
         assert!(!adds_world_content(&ui));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn lang_files_found() {
+        let d = std::env::temp_dir().join(format!("axel-langmod-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("pack/assets/old/lang")).unwrap();
+        let jar = d.join("m.jar");
+        make_jar(
+            &jar,
+            &[
+                ("assets/create/lang/en_us.json", b"{}"),
+                ("assets/create/lang/ru_ru.json", b"{}"),
+                ("assets/extra/lang/en_us.json", b"{}"),
+                ("assets/extra/lang/de_de.json", b"{}"),
+                ("data/x/lang/ru_ru.json", b"{}"),
+            ],
+        );
+        let l = lang_files(&jar);
+        assert_eq!(l.english.len(), 2);
+        assert!(l.russian.contains("create") && l.russian.len() == 1);
+        std::fs::write(d.join("pack/assets/old/lang/ru_RU.lang"), "").unwrap();
+        assert!(lang_files(&d.join("pack")).russian.contains("old"));
+        assert!(lang_files(&d.join("none.jar")).english.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

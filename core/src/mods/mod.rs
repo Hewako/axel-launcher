@@ -39,6 +39,47 @@ pub struct ModFile {
     pub world_content: bool,
     /// Значок из JAR (`data:`-адрес), если есть.
     pub icon: Option<String>,
+    /// Есть ли у мода русский язык.
+    pub russian: Russian,
+}
+
+/// Русский язык мода.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Russian {
+    /// У мода нет текстов (библиотека) — переводить нечего.
+    NoText,
+    /// Русский есть в самом моде.
+    Builtin,
+    /// Перевод даёт включённый ресурспак.
+    Pack,
+    /// Русского нет.
+    Missing,
+}
+
+/// Пространства имён, которые переводят на русский включённые ресурспаки профиля.
+fn russian_from_packs(game_dir: &Path) -> std::collections::BTreeSet<String> {
+    crate::resources::enabled_packs(game_dir)
+        .iter()
+        .filter(|n| crate::paths::is_plain_file_name(n))
+        .flat_map(|n| meta::lang_files(&game_dir.join("resourcepacks").join(n)).russian)
+        .collect()
+}
+
+fn russian_status(langs: &meta::LangFiles, packs: &std::collections::BTreeSet<String>) -> Russian {
+    if langs.english.is_empty() {
+        Russian::NoText
+    } else if langs.english.is_subset(&langs.russian) {
+        Russian::Builtin
+    } else if langs
+        .english
+        .iter()
+        .all(|ns| langs.russian.contains(ns) || packs.contains(ns))
+    {
+        Russian::Pack
+    } else {
+        Russian::Missing
+    }
 }
 
 impl ModFile {
@@ -57,6 +98,7 @@ impl ModFile {
 pub fn inventory(game_dir: &Path, instance_dir: &Path) -> Result<Vec<ModFile>> {
     let mods_dir = game_dir.join("mods");
     let lock = PackLock::load(instance_dir)?;
+    let packs_ru = russian_from_packs(game_dir);
     let mut out = Vec::new();
     let entries = match std::fs::read_dir(&mods_dir) {
         Ok(e) => e,
@@ -87,6 +129,7 @@ pub fn inventory(game_dir: &Path, instance_dir: &Path) -> Result<Vec<ModFile>> {
             source: lock.find(&rel_path, &sha1).cloned(),
             world_content: meta::adds_world_content(&path),
             icon: meta::read_icon(&path),
+            russian: russian_status(&meta::lang_files(&path), &packs_ru),
             file_name,
             rel_path,
             enabled,
@@ -181,5 +224,33 @@ mod tests {
         assert!(game.join("mods/sodium.jar").exists());
         assert!(set_enabled(&game, "../evil.jar", false).is_err());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod russian_tests {
+    use super::*;
+
+    #[test]
+    fn russian_status_cases() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        let langs = |en: &[&str], ru: &[&str]| meta::LangFiles {
+            english: set(en),
+            russian: set(ru),
+        };
+        let none = set(&[]);
+        assert_eq!(russian_status(&langs(&[], &[]), &none), Russian::NoText);
+        assert_eq!(
+            russian_status(&langs(&["a"], &["a"]), &none),
+            Russian::Builtin
+        );
+        assert_eq!(
+            russian_status(&langs(&["a", "b"], &["a"]), &none),
+            Russian::Missing
+        );
+        assert_eq!(
+            russian_status(&langs(&["a", "b"], &["a"]), &set(&["b"])),
+            Russian::Pack
+        );
     }
 }

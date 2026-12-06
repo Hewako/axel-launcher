@@ -231,6 +231,7 @@ mod tests {
             size: 1,
             sha1: sha1.into(),
             mods: vec![],
+            russian: crate::mods::Russian::NoText,
             read_error: None,
             source: None,
             world_content: false,

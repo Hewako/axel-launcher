@@ -969,6 +969,7 @@ mod tests {
                 pinned: true,
             }),
             world_content: false,
+            russian: crate::mods::Russian::NoText,
             icon: None,
         };
         let files = vec![

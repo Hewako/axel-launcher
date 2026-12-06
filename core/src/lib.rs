@@ -39,6 +39,7 @@ pub mod paths;
 pub mod relocate;
 pub mod resources;
 pub mod room;
+pub mod russify;
 pub mod servers;
 pub mod settings;
 pub mod share;

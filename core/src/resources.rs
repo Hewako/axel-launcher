@@ -166,7 +166,7 @@ fn json_list(v: Option<&str>) -> Vec<String> {
 }
 
 /// Включённые ресурспаки, главный первым (в options.txt — наоборот, главный последним).
-fn enabled_packs(game_dir: &Path) -> Vec<String> {
+pub(crate) fn enabled_packs(game_dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(game_dir.join("options.txt")).unwrap_or_default();
     json_list(get_key(&text, "resourcePacks", ':'))
         .into_iter()

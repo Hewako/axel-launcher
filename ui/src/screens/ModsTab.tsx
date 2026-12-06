@@ -282,6 +282,51 @@ function OptiFineDialog({ inst, onClose, onAdded }: {
   );
 }
 
+/** Готовые русификаторы мода: перевод ставится ресурспаком и сразу включается. */
+function RussifyDialog({ inst, mod, onClose, onInstalled }: {
+  inst: Instance;
+  mod: ModFile;
+  onClose: () => void;
+  onInstalled: () => void;
+}) {
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const name = modTitle(mod);
+  useEffect(() => {
+    mods.russifyFind(inst.id, name, mod.mods[0]?.id ?? "").then(setHits).catch((e) => { setHits([]); setError(errText(e)); });
+  }, [inst.id, name, mod]);
+  const install = async (h: SearchHit) => {
+    setBusy(h.project_id);
+    setError("");
+    try {
+      const file = await api.installResource(inst.id, h.project_id, "resourcepack");
+      const on = (await api.resources(inst.id, "resourcepack")).packs.filter((p) => p.enabled && p.file_name !== file).map((p) => p.file_name);
+      await api.setResourcePacks(inst.id, [file, ...on]);
+      onInstalled();
+    } catch (e) { setError(errText(e)); } finally { setBusy(""); }
+  };
+  return (
+    <Modal title={t("Русификатор для {0}", name)} onClose={onClose}>
+      {hits === null && <p className="muted small" role="status"><span className="spinner" /> {t("Ищем готовый перевод на Modrinth…")}</p>}
+      {hits?.length === 0 && !error && <p className="small">{t("Готового русификатора для Minecraft {0} не нашлось.", inst.game_version)}</p>}
+      {hits && hits.length > 0 && <>
+        <p className="muted small">{t("Перевод ставится ресурспаком и сразу включается. Выключить его можно на вкладке «Ресурспаки».")}</p>
+        <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 12 }}>
+          {hits.map((h) => (
+            <li key={h.project_id} className="row" style={{ justifyContent: "space-between", gap: 12 }}>
+              <span><b>{h.title}</b> <span className="muted small">{t("{0} скачиваний", h.downloads.toLocaleString())}</span><br /><span className="muted small">{h.description}</span></span>
+              <button className="btn" disabled={!!busy} onClick={() => install(h)}>{busy === h.project_id ? t("Ставим…") : t("Поставить")}</button>
+            </li>
+          ))}
+        </ul>
+      </>}
+      {error && <div className="alert err"><span style={{ userSelect: "text" }}>{error}</span></div>}
+      <div className="acts"><button className="btn" onClick={onClose}>{t("Закрыть")}</button></div>
+    </Modal>
+  );
+}
+
 export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }: {
   inst: Instance;
   /** Открыть экран «Каталог» для этого профиля. */
@@ -308,6 +353,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
   const [grouping, setGrouping] = useState(false);
   const [fpsBusy, setFpsBusy] = useState(false);
   const [optifine, setOptifine] = useState(false);
+  const [russify, setRussify] = useState<ModFile | null>(null);
   const [chip, setChip] = useState<"all" | "issues" | "updates" | "off">("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
@@ -492,6 +538,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
           <dt>{t("Слой")}</dt><dd>{f.source?.layer === "base" ? t("модпак") : t("мои моды")}</dd>
           {needs.length > 0 && <><dt>{t("Нужен для")}</dt><dd>{needs.join(", ")}</dd></>}
           <dt>{t("Размер")}</dt><dd>{sizeText(f.size)}</dd>
+          {f.russian === "missing" && <><dt>{t("Русский язык")}</dt><dd>{t("нет")} <button className="btn link small" disabled={running} onClick={() => setRussify(f)}>{t("Найти русификатор")}</button></dd></>}
           <dt>{t("Группа")}</dt>
           <dd>
             <select className="field auto mini" aria-label={t("Группа для {0}", modTitle(f))} value={groups.groups[f.file_name] ?? ""}
@@ -615,6 +662,13 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
           if (!ok) return;
           try { setPlan({ title: "OptiFabric", plan: await mods.planInstall(inst.id, "optifabric"), reason: t("Перед установкой OptiFabric") }); }
           catch (e) { await dialog.alert(t("OptiFabric не найден"), errText(e)); }
+        }} />
+      )}
+      {russify && (
+        <RussifyDialog inst={inst} mod={russify} onClose={() => setRussify(null)} onInstalled={async () => {
+          setRussify(null);
+          load();
+          await dialog.alert(t("Русификатор включён"), t("Перевод появится в игре при следующем запуске."));
         }} />
       )}
       {plan && (

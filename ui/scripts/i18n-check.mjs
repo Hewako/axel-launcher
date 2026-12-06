@@ -31,7 +31,9 @@ function rustStrings(src) {
   const cut = src.search(/#\[cfg\((all\()?test\b/);
   if (cut >= 0) src = src.slice(0, cut);
   const out = [];
-  const push = (s, at) => { if (!/(expect|panic!)\(\s*$/.test(src.slice(Math.max(0, at - 30), at))) out.push(s); };
+  // Строка с пометкой `// не текст интерфейса` в конце (поисковые слова и т. п.) не переводится.
+  const marked = (at) => { const eol = src.indexOf("\n", at); return src.slice(at, eol < 0 ? undefined : eol).includes("// не текст интерфейса"); };
+  const push = (s, at) => { if (!/(expect|panic!)\(\s*$/.test(src.slice(Math.max(0, at - 30), at)) && !marked(at)) out.push(s); };
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (c === "/" && src[i + 1] === "/") { i = src.indexOf("\n", i); if (i < 0) break; continue; }

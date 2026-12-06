@@ -2085,6 +2085,22 @@ async fn resource_install(
     .map_err(err)
 }
 
+/// Готовые русификаторы мода с Modrinth для версии игры профиля.
+#[tauri::command]
+async fn russify_find(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    mod_id: String,
+) -> CmdResult<Vec<axel_core::catalog::SearchHit>> {
+    let inst = InstanceStore::new(state.data.clone())
+        .get(&id)
+        .map_err(err)?;
+    axel_core::russify::find_packs(&name, &mod_id, &inst.game_version)
+        .await
+        .map_err(err)
+}
+
 #[derive(Serialize)]
 struct GroupsView {
     names: Vec<&'static str>,
@@ -3430,6 +3446,7 @@ pub fn run() {
             shader_set,
             resource_remove,
             resource_install,
+            russify_find,
             move_game_dir,
             servers_save,
             server_ping,
