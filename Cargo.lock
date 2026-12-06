@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "axel-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "axel-ui"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "axel-core",
  "serde",
