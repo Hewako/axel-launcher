@@ -46,6 +46,7 @@ pub mod share;
 pub mod shared_options;
 pub mod skin;
 pub mod snapshot;
+pub mod translator;
 pub mod trash;
 pub mod updates;
 pub mod worlds;

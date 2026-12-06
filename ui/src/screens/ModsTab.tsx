@@ -1,10 +1,11 @@
 // Вкладка «Моды · Mod Doctor»: проверка сборки, список модов, каталог Modrinth, обновления.
 // Любое изменение модов — через предпросмотр и автоматический снимок.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Dropdown, pressable } from "../ui/common";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errText, isPackPath, loaderName, mods, sizeText, type CatalogSource, type Change, type DoctorReport, type Finding, type Instance, type JournalEntry, type ModFile, type ModState, type Plan, type ProjectKind, type SearchHit } from "../api";
+import { api, errText, isPackPath, loaderName, mods, sizeText, type CatalogSource, type Change, type DoctorReport, type Finding, type Instance, type JournalEntry, type ModFile, type ModState, type Plan, type ProjectKind, type SearchHit, type TranslateReport, type TranslatorStatus } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
 import { Icon } from "../ui/icons";
 import { t, tc } from "../i18n";
@@ -282,20 +283,30 @@ function OptiFineDialog({ inst, onClose, onAdded }: {
   );
 }
 
-/** Готовые русификаторы мода: перевод ставится ресурспаком и сразу включается. */
+/** Русификатор мода: сначала готовый перевод с Modrinth, если его нет — машинный перевод
+ *  на компьютере (переводчик скачивается один раз по согласию). */
 function RussifyDialog({ inst, mod, onClose, onInstalled }: {
   inst: Instance;
   mod: ModFile;
   onClose: () => void;
-  onInstalled: () => void;
+  onInstalled: (machine?: TranslateReport) => void;
 }) {
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState<TranslatorStatus | null>(null);
+  const [phase, setPhase] = useState<"idle" | "confirm" | "download" | "translate">("idle");
+  const [progress, setProgress] = useState<[number, number]>([0, 0]);
   const name = modTitle(mod);
   useEffect(() => {
     mods.russifyFind(inst.id, name, mod.mods[0]?.id ?? "").then(setHits).catch((e) => { setHits([]); setError(errText(e)); });
+    mods.translatorStatus().then(setStatus).catch(() => {});
   }, [inst.id, name, mod]);
+  useEffect(() => {
+    const a = listen<[number, number]>("translator-download", ({ payload }) => setProgress(payload));
+    const b = listen<{ done: number; total: number }>("russify-progress", ({ payload }) => setProgress([payload.done, payload.total]));
+    return () => { a.then((f) => f()); b.then((f) => f()); };
+  }, []);
   const install = async (h: SearchHit) => {
     setBusy(h.project_id);
     setError("");
@@ -306,10 +317,30 @@ function RussifyDialog({ inst, mod, onClose, onInstalled }: {
       onInstalled();
     } catch (e) { setError(errText(e)); } finally { setBusy(""); }
   };
+  const translate = async () => {
+    setError("");
+    try {
+      if (!status?.installed) {
+        setPhase("download");
+        setProgress([0, status?.download_bytes ?? 0]);
+        await mods.translatorInstall();
+      }
+      setPhase("translate");
+      setProgress([0, 0]);
+      onInstalled(await mods.russifyTranslate(inst.id, mod.file_name));
+    } catch (e) {
+      setError(errText(e));
+      setPhase("idle");
+      mods.translatorStatus().then(setStatus).catch(() => {});
+    }
+  };
+  const working = phase === "download" || phase === "translate";
+  const pct = progress[1] > 0 ? Math.round((progress[0] / progress[1]) * 100) : 0;
+  const machine = hits?.length === 0 && status && !status.unsupported;
   return (
-    <Modal title={t("Русификатор для {0}", name)} onClose={onClose}>
+    <Modal title={t("Русификатор для {0}", name)} onClose={() => { if (!working) onClose(); }}>
       {hits === null && <p className="muted small" role="status"><span className="spinner" /> {t("Ищем готовый перевод на Modrinth…")}</p>}
-      {hits?.length === 0 && !error && <p className="small">{t("Готового русификатора для Minecraft {0} не нашлось.", inst.game_version)}</p>}
+      {hits?.length === 0 && <p className="small">{t("Готового русификатора для Minecraft {0} не нашлось.", inst.game_version)}</p>}
       {hits && hits.length > 0 && <>
         <p className="muted small">{t("Перевод ставится ресурспаком и сразу включается. Выключить его можно на вкладке «Ресурспаки».")}</p>
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 12 }}>
@@ -321,8 +352,27 @@ function RussifyDialog({ inst, mod, onClose, onInstalled }: {
           ))}
         </ul>
       </>}
+      {machine && phase === "idle" && (
+        <p className="small">{t("Можно перевести мод машинным переводом прямо на этом компьютере, без интернета. Это машинный перевод: возможны ошибки и корявые фразы. Перевод ляжет отдельным ресурспаком «{0}», его можно выключить на вкладке «Ресурспаки».", "Axel' машинный перевод")}</p>
+      )}
+      {machine && phase === "confirm" && (
+        <div className="alert"><span>{t("Для перевода один раз скачается переводчик: {0} (модель Hy-MT2 и программа llama.cpp). Дальше он работает без интернета. Скачать?", sizeText(status!.download_bytes))}</span></div>
+      )}
+      {working && (
+        <div aria-live="polite">
+          <p className="small">{phase === "download" ? t("Скачиваем переводчик…") : progress[1] ? t("Переводим строки: {0} из {1}", progress[0], progress[1]) : t("Запускаем переводчик…")}</p>
+          <div className="bar wide"><i style={{ width: `${pct}%` }} /></div>
+          {phase === "download" && progress[0] > 0 && <span className="muted small">{sizeText(progress[0])} / {sizeText(progress[1])}</span>}
+        </div>
+      )}
       {error && <div className="alert err"><span style={{ userSelect: "text" }}>{error}</span></div>}
-      <div className="acts"><button className="btn" onClick={onClose}>{t("Закрыть")}</button></div>
+      <div className="acts">
+        {working
+          ? <button className="btn" onClick={() => mods.translatorCancel().catch(() => {})}>{t("Отменить")}</button>
+          : <button className="btn" onClick={onClose}>{t("Закрыть")}</button>}
+        {machine && phase === "idle" && <button className="btn pri" onClick={() => (status!.installed ? translate() : setPhase("confirm"))}>{t("Русифицировать")}</button>}
+        {machine && phase === "confirm" && <button className="btn pri" data-autofocus onClick={translate}>{t("Скачать и перевести")}</button>}
+      </div>
     </Modal>
   );
 }
@@ -665,10 +715,11 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
         }} />
       )}
       {russify && (
-        <RussifyDialog inst={inst} mod={russify} onClose={() => setRussify(null)} onInstalled={async () => {
+        <RussifyDialog inst={inst} mod={russify} onClose={() => setRussify(null)} onInstalled={async (m) => {
           setRussify(null);
           load();
-          await dialog.alert(t("Русификатор включён"), t("Перевод появится в игре при следующем запуске."));
+          const left = m?.kept_english ? " " + t("По-английски осталось строк: {0}.", m.kept_english) : "";
+          await dialog.alert(t("Русификатор включён"), (m ? t("Переведено строк: {0}.", m.translated) + left + " " : "") + t("Перевод появится в игре при следующем запуске."));
         }} />
       )}
       {plan && (

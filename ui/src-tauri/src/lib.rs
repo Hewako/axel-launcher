@@ -29,6 +29,8 @@ struct AppState {
     world_shares: Mutex<std::collections::HashMap<String, axel_core::worldshare::Sharing>>,
     /// Модели и атлас для карты мира: одна сборка за раз (ключ — id сборки).
     map_assets: Mutex<Option<(String, std::sync::Arc<axel_core::map::Assets>)>>,
+    /// Идущая загрузка переводчика или перевод мода: одна за раз, её можно отменить.
+    translator_cancel: Mutex<Option<Cancel>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -2101,6 +2103,121 @@ async fn russify_find(
         .map_err(err)
 }
 
+/// Скачан ли машинный переводчик и сколько осталось скачать.
+#[tauri::command]
+fn translator_status(state: State<AppState>) -> axel_core::translator::Status {
+    axel_core::translator::status(&state.data)
+}
+
+/// Начать работу переводчика: вторая одновременно не запускается.
+fn translator_begin(state: &AppState) -> CmdResult<Cancel> {
+    let mut slot = state
+        .translator_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if slot.as_ref().is_some_and(|c| !c.is_cancelled()) {
+        return Err("Переводчик уже занят: дождитесь конца или отмените".into());
+    }
+    let cancel = Cancel::new();
+    *slot = Some(cancel.clone());
+    Ok(cancel)
+}
+
+fn translator_end(state: &AppState) {
+    *state
+        .translator_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// Скачать переводчик (llama.cpp и модель), прогресс — событие `translator-download`.
+#[tauri::command]
+async fn translator_install(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let cancel = translator_begin(&state)?;
+    let progress: axel_core::download::ProgressFn =
+        Arc::new(move |p: &axel_core::download::Progress| {
+            let _ = app.emit("translator-download", (p.bytes_done, p.bytes_total));
+        });
+    let r = axel_core::translator::install(&state.data, Some(progress), &cancel).await;
+    translator_end(&state);
+    r.map_err(err)
+}
+
+#[tauri::command]
+fn translator_cancel(state: State<AppState>) {
+    if let Some(c) = state
+        .translator_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+    {
+        c.cancel();
+    }
+}
+
+/// Перевести мод машиной в ресурспак сборки и включить пак (ниже остальных).
+/// Прогресс — событие `russify-progress`.
+#[tauri::command]
+async fn russify_translate(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    file_name: String,
+) -> CmdResult<axel_core::translator::TranslateReport> {
+    if state.registry.is_running(&id) {
+        return Err("Сначала закройте игру".into());
+    }
+    if !axel_core::paths::is_plain_file_name(&file_name) {
+        return Err(format!("Нет такого мода: {file_name}"));
+    }
+    let store = InstanceStore::new(state.data.clone());
+    let inst = store.get(&id).map_err(err)?;
+    let game = store.game_dir(&id).map_err(err)?;
+    let mods = game.join("mods");
+    let jar = [
+        mods.join(&file_name),
+        mods.join(format!("{file_name}.disabled")),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .ok_or_else(|| format!("Нет такого мода: {file_name}"))?;
+    let format = game_pack_format(
+        &state,
+        &inst.game_version,
+        axel_core::resources::Kind::Resourcepack,
+    );
+    let cancel = translator_begin(&state)?;
+    let progress = Arc::new(move |p: axel_core::translator::TranslateProgress| {
+        let _ = app.emit("russify-progress", p);
+    });
+    let r = axel_core::translator::translate_mod(
+        &state.data,
+        &game,
+        &jar,
+        &inst.game_version,
+        format,
+        progress,
+        &cancel,
+    )
+    .await;
+    translator_end(&state);
+    let report = r.map_err(err)?;
+    let mut enabled: Vec<String> =
+        axel_core::resources::list(&game, axel_core::resources::Kind::Resourcepack, format)
+            .into_iter()
+            .filter(|p| p.enabled)
+            .map(|p| p.file_name)
+            .collect();
+    if !enabled
+        .iter()
+        .any(|n| n == axel_core::translator::PACK_NAME)
+    {
+        enabled.push(axel_core::translator::PACK_NAME.to_string());
+        axel_core::resources::set_enabled(&game, &enabled, format).map_err(err)?;
+    }
+    Ok(report)
+}
+
 #[derive(Serialize)]
 struct GroupsView {
     names: Vec<&'static str>,
@@ -3277,6 +3394,7 @@ pub fn run() {
                 data,
                 registry: LaunchRegistry::default(),
                 login_cancel: Mutex::new(None),
+                translator_cancel: Mutex::new(None),
                 room: Mutex::new(None),
                 history_pending: Arc::default(),
                 friends: Arc::default(),
@@ -3447,6 +3565,10 @@ pub fn run() {
             resource_remove,
             resource_install,
             russify_find,
+            russify_translate,
+            translator_status,
+            translator_install,
+            translator_cancel,
             move_game_dir,
             servers_save,
             server_ping,

@@ -141,6 +141,10 @@ mockIPC((cmd, args) => {
       { project_id: "ru1", slug: "dh-ru", title: "Distant Horizons: русский перевод", description: "Полный перевод меню и настроек Distant Horizons", downloads: 12400, author: "levixx", client_side: "required", categories: [] },
       { project_id: "ru2", slug: "rtf", title: "Russian Translations and Fixes", description: "Russian translations for mods, including Distant Horizons", downloads: 49027, author: "rtf", client_side: "required", categories: [] },
     ];
+    case "translator_status": return { installed: false, download_bytes: 968_222_560, unsupported: false };
+    case "translator_install": return new Promise((r) => setTimeout(() => r(null), 1500));
+    case "translator_cancel": return null;
+    case "russify_translate": return new Promise((r) => setTimeout(() => r({ strings: 489, translated: 472, kept_english: 9 }), 1500));
     case "optifine_find": return "/Users/player/Downloads/OptiFine_26.3_HD_U_J7.jar";
     case "optifine_add": return { edition: "HD U J7", needs_optifabric: true };
     case "traffic_saving": return params.has("metered");

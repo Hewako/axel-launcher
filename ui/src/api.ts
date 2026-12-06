@@ -391,6 +391,8 @@ export type Side = "client" | "server" | "both" | "unknown";
 export interface ModMeta { loader: string; id: string; name: string; version: string; side: Side; dependencies: { id: string; range: string; kind: string }[]; mixins: string[] }
 export interface LockEntry { path: string; sha1: string; source: "modrinth" | "curseforge" | "import" | "manual"; project_id?: string; version_number?: string; title?: string; layer: "base" | "user"; pinned?: boolean }
 export interface ModFile { file_name: string; rel_path: string; enabled: boolean; size: number; sha1: string; mods: ModMeta[]; read_error?: string; source?: LockEntry; world_content: boolean; icon?: string; russian?: "no_text" | "builtin" | "pack" | "missing" }
+export interface TranslatorStatus { installed: boolean; download_bytes: number; unsupported: boolean }
+export interface TranslateReport { strings: number; translated: number; kept_english: number }
 export type ModState = "ok" | "warning" | "blocked" | "disabled" | "unknown";
 export type Fix = { kind: "install"; mod_id: string } | { kind: "disable"; file_name: string } | { kind: "keep_one"; file_names: string[] };
 export interface Finding { severity: "blocking" | "warning"; title: string; detail: string; evidence: string; files: string[]; fixes: Fix[] }
@@ -425,6 +427,13 @@ export const mods = {
   optifineFind: (id: string, sinceMs: number) => invoke<string | null>("optifine_find", { id, sinceMs }),
   /** Готовые русификаторы мода с Modrinth для версии игры профиля. */
   russifyFind: (id: string, name: string, modId: string) => invoke<SearchHit[]>("russify_find", { id, name, modId }),
+  /** Скачан ли машинный переводчик и сколько осталось скачать. */
+  translatorStatus: () => invoke<TranslatorStatus>("translator_status"),
+  /** Скачать переводчик; прогресс — событие `translator-download` [готово, всего]. */
+  translatorInstall: () => invoke<void>("translator_install"),
+  translatorCancel: () => invoke<void>("translator_cancel"),
+  /** Перевести мод машиной в ресурспак сборки; прогресс — событие `russify-progress`. */
+  russifyTranslate: (id: string, fileName: string) => invoke<TranslateReport>("russify_translate", { id, fileName }),
   optifineAdd: (id: string, path: string) => invoke<{ edition: string; needs_optifabric: boolean }>("optifine_add", { id, path }),
   addFiles: (id: string, paths: string[]) => invoke<{ file_name: string; title: string; known: boolean }[]>("mods_add_files", { id, paths }),
   search: (id: string, query: string, kind: ProjectKind, offset = 0, filters: CatalogFilters = {}, source: CatalogSource = "modrinth") =>
