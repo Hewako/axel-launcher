@@ -4,9 +4,10 @@
 # Название: v<версия>-d (v1.0.0-d), повторные сборки той же версии — v1.0.0-d.2 и дальше.
 #
 # Запуск: отправка коммита в ветку `dev-build` (git push origin HEAD:refs/heads/dev-build) или вручную.
-# Сначала черновик; когда все три системы собраны и набор файлов полный, релиз публикуется сам
-# и становится «Latest» (решение владельца 06.12.2026). У него есть latest.json и подписи .sig:
-# лаунчеры игроков (и обычной 1.1.0, и Dev) ставят его через автообновление.
+# Пока идёт сборка, на странице релизов ничего нет: файлы ждут внутри Actions. Релиз появляется
+# только в конце, когда все три системы собраны и набор файлов полный, — сразу опубликованным и
+# «Latest» (решения владельца 06.12.2026). У него есть latest.json и подписи .sig: лаунчеры игроков
+# (и обычной 1.1.0, и Dev) ставят его через автообновление. Упало — релиза нет вовсе.
 # Приложение называется «Axel Launcher Dev» (окно — «Axel' Dev»); на Windows установщик сам
 # удаляет обычный Axel Launcher (installer/hooks-dev.nsh), миры и профили остаются.
 name: Сборка разработчика
@@ -36,7 +37,7 @@ env:
 
 jobs:
   prepare:
-    name: Номер и описание
+    name: Номер сборки
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -62,17 +63,6 @@ jobs:
             echo "tag=v${ver}-d.$(( ${last:-1} + 1 ))" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Черновик с описанием
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          # Правило владельца 26.11.2026: оформление полностью как у обычного релиза
-          # (тот же текст, те же имена файлов), отличие — только «-d» в конце названия.
-          # Без заметки «пробная сборка»: сборки разработчика выходят как основные версии.
-          cat .github/release/body.md > notes.md
-          gh release create "$TAG" --repo "$REPO" --draft --prerelease --target "$SHA" \
-            --title "Axel' $TAG" --notes-file notes.md
-
   build:
     name: ${{ matrix.name }}
     needs: prepare
@@ -84,10 +74,6 @@ jobs:
           - { name: Windows, os: windows-latest, args: "--bundles nsis", targets: "", out: "target/debug/bundle" }
           - { name: Linux, os: ubuntu-22.04, args: "--bundles deb,rpm,appimage", targets: "", out: "target/debug/bundle" }
     runs-on: ${{ matrix.os }}
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      REPO: ${{ github.repository }}
-      TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
 
@@ -130,7 +116,7 @@ jobs:
           # shellcheck disable=SC2086
           npm run tauri build -- --debug --features dev-launch --config dev-config.json $ARGS
 
-      - name: Файлы в черновик
+      - name: Файлы сборки
         shell: bash
         env:
           OUT: ${{ matrix.out }}
@@ -154,7 +140,14 @@ jobs:
               put "$(ls "$OUT"/appimage/*.AppImage)" Axel-Launcher-Linux.AppImage sig ;;
           esac
           ls -la up
-          gh release upload "$TAG" up/* --repo "$REPO" --clobber
+
+      # Файлы ждут внутри Actions, на странице релизов их пока нет.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files-${{ matrix.name }}
+          path: up/*
+          retention-days: 3
+          if-no-files-found: error
 
   finalize:
     name: Проверка, суммы и публикация
@@ -164,8 +157,15 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       TAG: ${{ needs.prepare.outputs.tag }}
+      SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: files-*
+          merge-multiple: true
+          path: files
 
       - name: Набор файлов и контрольные суммы
         run: |
@@ -173,8 +173,7 @@ jobs:
             Axel-Launcher-Linux.AppImage Axel-Launcher-Linux.deb Axel-Launcher-Linux.rpm \
             Axel-Launcher-Windows-portable.zip Axel-Launcher-Windows.exe Axel-Launcher-macOS.dmg \
             Axel-Launcher-macOS.app.tar.gz | sort)
-          mkdir files && cd files
-          gh release download "$TAG" --repo "$REPO" --pattern 'Axel-Launcher-*'
+          cd files
           actual=$(ls | grep -v '\.sig$' | sort)
           if [ "$expected" != "$actual" ]; then
             echo "Набор файлов не совпал."; echo "Ожидалось:"; echo "$expected"; echo "Есть:"; echo "$actual"; exit 1
@@ -185,7 +184,6 @@ jobs:
           done
           sha256sum $(ls Axel-Launcher-* | grep -v '\.sig$') > ../SHA256SUMS.txt
           cd .. && cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
 
       # latest.json — по нему лаунчер находит обновление и проверяет подпись. Версия — из
       # Cargo.toml без «-d»: повторная сборка той же версии (-d.2) обновлением не считается.
@@ -212,24 +210,19 @@ jobs:
                 "linux-x86_64-rpm": {signature: $rpm, url: ($b + "/Axel-Launcher-Linux.rpm")}
               }}' > latest.json
           cat latest.json
-          gh release upload "$TAG" latest.json --repo "$REPO" --clobber
 
-      # Всё на месте — публикуем сами (решение владельца 06.12.2026): релиз становится «Latest»,
-      # и лаунчеры игроков видят его как обновление.
+      # Всё на месте — релиз появляется сразу опубликованным (решение владельца 06.12.2026):
+      # он становится «Latest», и лаунчеры игроков видят его как обновление.
+      # Правило владельца 26.11.2026: оформление как у обычного релиза, отличие — только «-d».
       - name: Опубликовать
-        run: gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
+        run: |
+          gh release create "$TAG" files/* SHA256SUMS.txt latest.json --repo "$REPO" \
+            --target "$SHA" --title "Axel' $TAG" --notes-file .github/release/body.md --latest
 
-  # Если сборку отменили или она упала, пустой черновик не остаётся: иначе номера пропускались бы
-  # и в списке висели бы черновики без файлов.
-  cleanup:
-    name: Убрать черновик неудачной сборки
-    needs: [prepare, build, finalize]
-    if: ${{ always() && needs.prepare.result == 'success' && needs.finalize.result != 'success' }}
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      REPO: ${{ github.repository }}
-      TAG: ${{ needs.prepare.outputs.tag }}
-    steps:
-      - name: Удалить черновик
-        run: gh release delete "$TAG" --repo "$REPO" --yes || true
+      # Если загрузка оборвалась на середине, gh оставляет черновик: убираем его.
+      - name: Убрать недогруженный черновик
+        if: failure()
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag
+          fi
