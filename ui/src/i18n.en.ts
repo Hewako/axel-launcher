@@ -1521,4 +1521,5 @@ export const EN: Record<string, string> = {
   "недоступен": "unavailable",
   "Посредник": "Relay",
   "Если друзья из вашей сети не находят комнату, разрешите Axel' в брандмауэре Windows для частных сетей.": "If friends on your network cannot find the room, allow Axel' in Windows Firewall for private networks.",
+  "Включён VPN ({0}). Через интернет связь есть, но друзья из вашей сети могут не найти комнату. Если не получается войти, выключите VPN на время игры.": "A VPN is on ({0}). The internet connection works, but friends on your network may not find the room. If joining fails, turn the VPN off while playing.",
 };

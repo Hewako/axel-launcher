@@ -155,6 +155,7 @@ function CopyBuild({ code, onClose, onDone }: { code: string; onClose: () => voi
 /** Что мешает комнате — одной фразой, по самой важной причине. */
 function verdict(d: Diagnosis): { ok: boolean; text: string } {
   if (!d.lan.length && !d.relay) return { ok: false, text: t("Нет сети. Проверьте подключение к интернету.") };
+  if (d.vpn.length && d.relay) return { ok: false, text: t("Включён VPN ({0}). Через интернет связь есть, но друзья из вашей сети могут не найти комнату. Если не получается войти, выключите VPN на время игры.", d.vpn.join(", ")) };
   if (d.vpn.length) return { ok: false, text: t("Мешает VPN ({0}). Выключите его на время игры: с ним друзья могут не найти комнату, а связь через интернет не заработать.", d.vpn.join(", ")) };
   if (!d.port) return { ok: false, text: t("Порт комнаты 47815 занят другой программой. Закройте вторую копию Axel' или программу, которая его заняла.") };
   if (!d.catalog) return { ok: false, text: t("Каталог комнат не находится: мешает фильтр DNS или блокировщик рекламы. Пока играть получится только в одной сети.") };
