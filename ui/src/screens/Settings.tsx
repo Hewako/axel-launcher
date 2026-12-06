@@ -228,6 +228,9 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         <Row label={t("Аргументы JVM по умолчанию")} reset={d && args.trim() !== (d.launch.jvm_args ?? []).join(" ") ? () => setArgs((d.launch.jvm_args ?? []).join(" ")) : undefined}>
           <input className="field mono" value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t("например -XX:+UseG1GC")} />
         </Row>
+        <Row label={t("Обновлять скачанную Java")} hint={t("раз в неделю, только когда игра закрыта; версия Java не меняется, приходят исправления")} reset={reset("update_java")}>
+          <label className="row"><input type="checkbox" checked={s.update_java} onChange={(e) => setS({ ...s, update_java: e.target.checked })} /></label>
+        </Row>
         <Row label={t("Общие настройки игры")} hint={t("одинаковые во всех сборках: поменяли в одной, другие возьмут при запуске")} reset={s.shared_options.length ? () => setS({ ...s, shared_options: [] }) : undefined}>
           <div className="stack" style={{ gap: 4 }}>
             {([["controls", t("Управление: клавиши и мышь")], ["sound", t("Звук")], ["language", t("Язык игры")], ["resourcepacks", t("Ресурспаки")]] as [SharedPart, string][]).map(([v, l]) => (

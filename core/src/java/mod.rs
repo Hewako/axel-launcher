@@ -428,7 +428,6 @@ pub async fn install_temurin(
     on_progress: Option<ProgressFn>,
     cancel: &Cancel,
 ) -> Result<JavaInstall> {
-    let os = Os::current();
     let dir = data
         .runtimes()
         .join(format!("temurin-{major}-{}", adoptium_arch(arch)));
@@ -439,52 +438,8 @@ pub async fn install_temurin(
         return Ok(j);
     }
 
-    let api = format!(
-        "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?os={}&architecture={}&image_type=jre&vendor=eclipse",
-        adoptium_os(os),
-        adoptium_arch(arch)
-    );
-    let assets: Vec<AdoptiumAsset> = crate::net::get_json(&api).await?;
-    let asset = assets.into_iter().next().ok_or_else(|| {
-        Error::Java(format!(
-            "У Adoptium нет Java {major} для {} {}. Установите её вручную и укажите путь в настройках сборки.",
-            adoptium_os(os),
-            adoptium_arch(arch)
-        ))
-    })?;
-
-    let pkg = &asset.binary.package;
-    let tmp_root = data.tmp();
-    let archive = tmp_root.join(&pkg.name);
-    download::download_all(
-        vec![Task {
-            url: pkg.link.clone(),
-            dest: archive.clone(),
-            expected: Expected::Sha256(pkg.checksum.to_ascii_lowercase()),
-            size: Some(pkg.size),
-        }],
-        1,
-        Verify::Full,
-        on_progress,
-        cancel,
-    )
-    .await?;
-
-    // Распаковка во временную папку и переименование — чтобы недораспакованная Java
-    // никогда не оказалась в runtimes/.
-    let staging = crate::paths::unique_sibling(&dir, "staging");
-    let archive_c = archive.clone();
-    let staging_c = staging.clone();
-    tokio::task::spawn_blocking(move || {
-        if archive_c.extension().is_some_and(|e| e == "zip") {
-            crate::archive::extract_zip(&archive_c, &staging_c)
-        } else {
-            crate::archive::extract_tar_gz(&archive_c, &staging_c)
-        }
-    })
-    .await
-    .map_err(|e| Error::Java(format!("Распаковка Java прервана: {e}")))??;
-    let _ = std::fs::remove_file(&archive);
+    let asset = latest_asset(major, arch).await?;
+    let staging = download_to_staging(data, &asset, &dir, on_progress, cancel).await?;
 
     if dir.exists() {
         // Старая сломанная копия: не удаляем, а откладываем рядом.
@@ -509,6 +464,146 @@ pub async fn install_temurin(
     Ok(j)
 }
 
+/// Последняя JRE Temurin нужной версии и архитектуры по API Adoptium.
+async fn latest_asset(major: u32, arch: Arch) -> Result<AdoptiumAsset> {
+    let os = Os::current();
+    let api = format!(
+        "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?os={}&architecture={}&image_type=jre&vendor=eclipse",
+        adoptium_os(os),
+        adoptium_arch(arch)
+    );
+    let assets: Vec<AdoptiumAsset> = crate::net::get_json(&api).await?;
+    assets.into_iter().next().ok_or_else(|| {
+        Error::Java(format!(
+            "У Adoptium нет Java {major} для {} {}. Установите её вручную и укажите путь в настройках сборки.",
+            adoptium_os(os),
+            adoptium_arch(arch)
+        ))
+    })
+}
+
+/// Скачать архив (хэш SHA-256 из API Adoptium) и распаковать во временную папку рядом с
+/// `dir` — чтобы недораспакованная Java никогда не оказалась в runtimes/.
+async fn download_to_staging(
+    data: &DataDir,
+    asset: &AdoptiumAsset,
+    dir: &Path,
+    on_progress: Option<ProgressFn>,
+    cancel: &Cancel,
+) -> Result<PathBuf> {
+    let pkg = &asset.binary.package;
+    let archive = data.tmp().join(&pkg.name);
+    download::download_all(
+        vec![Task {
+            url: pkg.link.clone(),
+            dest: archive.clone(),
+            expected: Expected::Sha256(pkg.checksum.to_ascii_lowercase()),
+            size: Some(pkg.size),
+        }],
+        1,
+        Verify::Full,
+        on_progress,
+        cancel,
+    )
+    .await?;
+    let staging = crate::paths::unique_sibling(dir, "staging");
+    let archive_c = archive.clone();
+    let staging_c = staging.clone();
+    tokio::task::spawn_blocking(move || {
+        if archive_c.extension().is_some_and(|e| e == "zip") {
+            crate::archive::extract_zip(&archive_c, &staging_c)
+        } else {
+            crate::archive::extract_tar_gz(&archive_c, &staging_c)
+        }
+    })
+    .await
+    .map_err(|e| Error::Java(format!("Распаковка Java прервана: {e}")))??;
+    let _ = std::fs::remove_file(&archive);
+    Ok(staging)
+}
+
+/// Числа версии по порядку: `21.0.8+9-LTS` → [21, 0, 8, 9], `1.8.0_472-b08` → [1, 8, 0, 472, 8].
+fn version_numbers(v: &str) -> Vec<u64> {
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| p.parse().ok())
+        .collect()
+}
+
+/// Новее ли версия Adoptium, чем установленная. Номер сборки (`+9`, `-b08`) отбрасываем: у
+/// установленной известна только `java.version` без него. Недостающие числа считаем нулями:
+/// `21.0.13.1` новее `21.0.13`.
+fn is_newer(available: &str, installed: &str) -> bool {
+    let release = available.split('+').next().unwrap_or("");
+    let release = release.split("-b").next().unwrap_or("");
+    let (mut a, mut i) = (version_numbers(release), version_numbers(installed));
+    if i.is_empty() || a.is_empty() {
+        return false;
+    }
+    let n = a.len().max(i.len());
+    a.resize(n, 0);
+    i.resize(n, 0);
+    a > i
+}
+
+/// Обновлённая Java: какая была и какая стала.
+#[derive(Debug, Clone, Serialize)]
+pub struct JavaUpdate {
+    pub major: u32,
+    pub from: String,
+    pub to: String,
+}
+
+/// Тихо обновить скачанные лаунчером Java (`runtimes/temurin-*`) до последней версии той же
+/// линейки. Вызывать, только когда игра не запущена: старая папка подменяется.
+pub async fn update_managed(data: &DataDir, cancel: &Cancel) -> Result<Vec<JavaUpdate>> {
+    let mut done = Vec::new();
+    for dir in subdirs(&data.runtimes()) {
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("temurin-") || name.contains('.') {
+            continue;
+        }
+        let Some(bin) = find_java_binary(&dir) else {
+            continue;
+        };
+        let Ok(cur) = probe(&bin, JavaSource::Managed).await else {
+            continue;
+        };
+        let Some(arch) = cur.arch() else { continue };
+        let Ok(asset) = latest_asset(cur.major, arch).await else {
+            continue;
+        };
+        if !is_newer(&asset.version.openjdk_version, &cur.version) {
+            continue;
+        }
+        let staging = download_to_staging(data, &asset, &dir, None, cancel).await?;
+        // Новая Java должна запускаться и быть той же линейки, иначе оставляем старую.
+        let fresh = match find_java_binary(&staging) {
+            Some(b) => probe(&b, JavaSource::Managed).await.ok(),
+            None => None,
+        };
+        if fresh.as_ref().is_none_or(|j| j.major != cur.major) {
+            let _ = std::fs::remove_dir_all(&staging);
+            continue;
+        }
+        let old = crate::paths::unique_sibling(&dir, "old");
+        std::fs::rename(&dir, &old).at(&dir)?;
+        if let Err(e) = std::fs::rename(&staging, &dir) {
+            let _ = std::fs::rename(&old, &dir);
+            return Err(Error::io(&dir, e));
+        }
+        let _ = std::fs::remove_dir_all(&old);
+        done.push(JavaUpdate {
+            major: cur.major,
+            from: cur.version,
+            to: fresh.map(|j| j.version).unwrap_or_default(),
+        });
+    }
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -523,6 +618,34 @@ mod tests {
             home: String::new(),
             source,
         }
+    }
+
+    /// Сеть: свежая Java 21 ставится, а обновление после этого ничего не меняет.
+    #[tokio::test]
+    #[ignore]
+    async fn fresh_java_needs_no_update() {
+        let root = std::env::temp_dir().join(format!("axel-jupd-{}", std::process::id()));
+        let data = DataDir::new(&root);
+        let arch = Arch::current();
+        let j = install_temurin(&data, 21, arch, None, &Cancel::new())
+            .await
+            .unwrap();
+        assert_eq!(j.major, 21);
+        let done = update_managed(&data, &Cancel::new()).await.unwrap();
+        assert!(done.is_empty(), "{done:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn newer_java_is_detected_without_build_numbers() {
+        assert!(is_newer("21.0.9+10-LTS", "21.0.8"));
+        assert!(!is_newer("21.0.8+9-LTS", "21.0.8"));
+        assert!(!is_newer("21.0.7+6", "21.0.8"));
+        assert!(is_newer("1.8.0_482-b08", "1.8.0_472"));
+        assert!(!is_newer("17.0.12+7", ""));
+        assert!(is_newer("21.0.13.1+2-LTS", "21.0.13"));
+        assert!(!is_newer("21.0.13.1+2-LTS", "21.0.13.1"));
+        assert!(!is_newer("1.8.0_514-b01", "1.8.0_514"));
     }
 
     #[test]

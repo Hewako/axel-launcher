@@ -432,6 +432,9 @@ pub struct GlobalSettings {
     /// Раз в сутки проверять обновления модов во всех сборках и сообщать о новых.
     #[serde(default = "yes")]
     pub check_mod_updates: bool,
+    /// Раз в неделю тихо обновлять Java, которую скачал Axel' (в пределах той же версии).
+    #[serde(default = "yes")]
+    pub update_java: bool,
     /// Что из настроек игры общее для всех сборок (пусто — у каждой сборки всё своё).
     #[serde(default)]
     pub shared_options: Vec<crate::shared_options::Part>,
@@ -515,6 +518,7 @@ impl Default for GlobalSettings {
             download_limit_kbps: 0,
             check_launcher_updates: true,
             check_mod_updates: true,
+            update_java: true,
             shared_options: Vec::new(),
             trash_days: default_trash_days(),
             system_notifications: true,

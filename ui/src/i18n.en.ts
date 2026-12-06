@@ -1678,4 +1678,7 @@ export const EN: Record<string, string> = {
   "одинаковые во всех сборках: поменяли в одной, другие возьмут при запуске": "the same in every profile: change it in one, the others pick it up at launch",
   "Управление: клавиши и мышь": "Controls: keys and mouse",
   "Язык игры": "Game language",
+  "Java {0} обновлена: {1} → {2}": "Java {0} updated: {1} → {2}",
+  "Обновлять скачанную Java": "Update downloaded Java",
+  "раз в неделю, только когда игра закрыта; версия Java не меняется, приходят исправления": "once a week, only while the game is closed; the Java version stays, fixes arrive",
 };

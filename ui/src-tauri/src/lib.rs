@@ -633,6 +633,33 @@ fn clone_instance(
     .map_err(err)
 }
 
+/// Тихое обновление скачанной Java: не чаще раза в неделю и только когда игра не запущена.
+#[tauri::command]
+async fn java_update_check(
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<axel_core::java::JavaUpdate>> {
+    let on = GlobalSettings::load(&state.data)
+        .map(|g| g.update_java)
+        .unwrap_or(true);
+    if !on || !state.registry.running_ids().is_empty() {
+        return Ok(Vec::new());
+    }
+    let stamp = state.data.runtimes().join(".update-checked");
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    if std::fs::metadata(&stamp)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().unwrap_or_default() < week)
+    {
+        return Ok(Vec::new());
+    }
+    let done = axel_core::java::update_managed(&state.data, &Cancel::new())
+        .await
+        .map_err(err)?;
+    let _ = std::fs::create_dir_all(state.data.runtimes());
+    let _ = std::fs::write(&stamp, b"");
+    Ok(done)
+}
+
 #[tauri::command]
 async fn migrate_plan(
     state: State<'_, AppState>,
@@ -3287,6 +3314,7 @@ pub fn run() {
             world_receive,
             clone_instance,
             migrate_plan,
+            java_update_check,
             migrate_apply,
             disk_usage,
             copy_between,

@@ -171,7 +171,7 @@ export type SharedPart = "controls" | "sound" | "language" | "resourcepacks";
 export interface GlobalSettings {
   launch: LaunchOverrides; theme: string; streamer_mode: boolean; default_account?: string;
   language: string; accent?: string; ui_scale: number; compact: boolean; font: string; first_run_done: boolean;
-  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
+  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; update_java: boolean; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
 }
 export interface WorldBackup { world: string; file: string; size: number; created_at: number }
 /** Строка различия: что, в первом профиле, во втором. */
@@ -260,6 +260,7 @@ export const api = {
       hooks: patch.hooks ?? null,
     }),
   cloneInstance: (id: string, name: string, parts: CloneParts) => invoke<Instance>("clone_instance", { id, name, parts }),
+  javaUpdateCheck: () => invoke<{ major: number; from: string; to: string }[]>("java_update_check"),
   migratePlan: (id: string, gameVersion: string) => invoke<MigratePlan>("migrate_plan", { id, gameVersion }),
   migrateApply: (id: string, plan: MigratePlan, name: string, disable: string[], worlds: boolean) =>
     invoke<Instance>("migrate_apply", { id, plan, name, disable, worlds }),

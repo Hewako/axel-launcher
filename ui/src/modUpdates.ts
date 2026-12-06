@@ -39,6 +39,11 @@ export function watchModUpdates(list: () => Instance[]) {
       systemNotify(t("В «{0}» есть обновления модов: {1}", inst.name, names.length), body, { screen: "profile", id: inst.id });
     }
   };
-  window.setTimeout(tick, 60_000);
+  // Java, скачанная Axel': раз в неделю обновляется сама (проверка и ожидание — в ядре).
+  const java = () => api.javaUpdateCheck().then((list) => {
+    for (const j of list) pushNote({ kind: "info", title: src("Java {0} обновлена: {1} → {2}", j.major, j.from, j.to) });
+  }).catch(() => { /* нет сети — в следующий раз */ });
+  window.setTimeout(() => { tick(); java(); }, 60_000);
+  window.setInterval(java, 3600_000);
   timer = window.setInterval(tick, 3600_000);
 }
