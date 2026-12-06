@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { DataDirButton } from "../ui/DataDirButton";
-import { api, diagnostics, errText, sizeText, type AppInfo, type GlobalSettings, type LauncherRelease } from "../api";
+import { api, diagnostics, errText, sizeText, type AppInfo, type GlobalSettings, type LauncherRelease, type SharedPart } from "../api";
 import { useDialog } from "../ui/Dialog";
 import { path, setStreamer } from "../streamer";
 import { switchLang, t, tc } from "../i18n";
@@ -227,6 +227,14 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         </Row>
         <Row label={t("Аргументы JVM по умолчанию")} reset={d && args.trim() !== (d.launch.jvm_args ?? []).join(" ") ? () => setArgs((d.launch.jvm_args ?? []).join(" ")) : undefined}>
           <input className="field mono" value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t("например -XX:+UseG1GC")} />
+        </Row>
+        <Row label={t("Общие настройки игры")} hint={t("одинаковые во всех сборках: поменяли в одной, другие возьмут при запуске")} reset={s.shared_options.length ? () => setS({ ...s, shared_options: [] }) : undefined}>
+          <div className="stack" style={{ gap: 4 }}>
+            {([["controls", t("Управление: клавиши и мышь")], ["sound", t("Звук")], ["language", t("Язык игры")], ["resourcepacks", t("Ресурспаки")]] as [SharedPart, string][]).map(([v, l]) => (
+              <label key={v} className="row"><input type="checkbox" checked={s.shared_options.includes(v)}
+                onChange={(e) => setS({ ...s, shared_options: e.target.checked ? [...s.shared_options, v] : s.shared_options.filter((x) => x !== v) })} /> {l}</label>
+            ))}
+          </div>
         </Row>
             {!q && <h3 className="subhead">{t("Бэкапы миров")}</h3>}
         <Row label={t("Бэкап мира перед рискованным запуском")} hint={t("если моды менялись после прошлой игры")} reset={reset("backup_before_risky_launch")}>

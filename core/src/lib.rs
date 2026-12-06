@@ -39,6 +39,7 @@ pub mod room;
 pub mod servers;
 pub mod settings;
 pub mod share;
+pub mod shared_options;
 pub mod skin;
 pub mod snapshot;
 pub mod trash;

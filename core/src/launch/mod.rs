@@ -633,6 +633,15 @@ async fn run(
     );
     if inst.external_game_dir.is_none() {
         let _ = crate::servers::sync_in(data, &store.dir(&inst.id)?, &game_dir, &inst.game_version);
+        if !inst.own_options {
+            let _ = crate::shared_options::sync_in(
+                data,
+                &store.dir(&inst.id)?,
+                &game_dir,
+                &inst.game_version,
+                &global.shared_options,
+            );
+        }
     }
     if let Some(note) = recover_safe_mode(&game_dir) {
         emit(LaunchEvent::Warning { message: note });
@@ -922,6 +931,14 @@ async fn run(
     if inst.external_game_dir.is_none() {
         let _ =
             crate::servers::sync_out(data, &store.dir(&inst.id)?, &game_dir, &inst.game_version);
+        if !inst.own_options {
+            let _ = crate::shared_options::sync_out(
+                data,
+                &store.dir(&inst.id)?,
+                &game_dir,
+                &global.shared_options,
+            );
+        }
     }
     // Игра сама меняет настройки (options.txt, config) — записать это в историю сборки.
     let _ = crate::history::record(store, &inst.id);

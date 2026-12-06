@@ -542,7 +542,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
         <>
           <TabStrip className="seg subtabs" label={t("Разделы игры")} items={SUBS.game} value={subOf("game")} onPick={(s) => setPlace(["game", s])} />
           {subOf("game") === "launch" && <LaunchTab key={inst.id} inst={inst} accounts={accounts} onChanged={onChanged} />}
-          {subOf("game") === "options" && <OptionsTab key={inst.id} inst={inst} running={isActive(state)} />}
+          {subOf("game") === "options" && <OptionsTab key={inst.id} inst={inst} running={isActive(state)} onChanged={onChanged} />}
           {subOf("game") === "servers" && <ServersTab key={inst.id} inst={inst} running={isActive(state)} onCopied={onCloned} />}
           {subOf("game") === "profile" && <ProfileTab key={inst.id} inst={inst} instances={instances} running={isActive(state)} onChanged={onChanged} onCloned={onCloned} onTrash={trash} action={profileAction} />}
         </>

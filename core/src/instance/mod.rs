@@ -85,6 +85,9 @@ pub struct Instance {
     /// В архиве: скрыт из основного списка, файлы на месте.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// Сборка не берёт общие настройки игры (у неё всё своё).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_options: bool,
     #[serde(default)]
     pub auth_mode: AuthMode,
     /// Аккаунт профиля (`провайдер:uuid`); пусто — аккаунт по умолчанию.
@@ -305,6 +308,7 @@ impl InstanceStore {
             color: None,
             favorite: false,
             archived: false,
+            own_options: false,
             auth_mode: AuthMode::Microsoft,
             account: None,
             settings: LaunchOverrides::default(),
@@ -390,6 +394,7 @@ impl InstanceStore {
             color: None,
             favorite: false,
             archived: false,
+            own_options: false,
             auth_mode: AuthMode::Microsoft,
             account: None,
             settings: LaunchOverrides::default(),

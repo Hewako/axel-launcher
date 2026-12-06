@@ -598,6 +598,7 @@ fn update_instance(
             return Err("Цвет нужен в виде #RRGGBB".into());
         }
         inst.favorite = m.favorite;
+        inst.own_options = m.own_options;
         inst.archived = m.archived;
     }
     store.save(&inst).map_err(err)?;
@@ -612,6 +613,8 @@ struct ProfileMeta {
     color: Option<String>,
     favorite: bool,
     archived: bool,
+    #[serde(default)]
+    own_options: bool,
 }
 
 #[tauri::command]
@@ -2183,7 +2186,21 @@ fn options_apply(
     let store = InstanceStore::new(state.data.clone());
     let game = store.game_dir(id).map_err(err)?;
     axel_core::snapshot::create(&store.dir(id).map_err(err)?, &game, reason, true).map_err(err)?;
-    axel_core::options::set(&game, changes).map_err(err)
+    axel_core::options::set(&game, changes).map_err(err)?;
+    // Общие настройки (клавиши, звук…) сразу уходят другим сборкам — к их следующему запуску.
+    let inst = store.get(id).map_err(err)?;
+    if !inst.own_options && inst.external_game_dir.is_none() {
+        let shared = GlobalSettings::load(&state.data)
+            .map(|g| g.shared_options)
+            .unwrap_or_default();
+        let _ = axel_core::shared_options::sync_out(
+            &state.data,
+            &store.dir(id).map_err(err)?,
+            &game,
+            &shared,
+        );
+    }
+    Ok(())
 }
 
 #[tauri::command]

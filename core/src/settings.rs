@@ -432,6 +432,9 @@ pub struct GlobalSettings {
     /// Раз в сутки проверять обновления модов во всех сборках и сообщать о новых.
     #[serde(default = "yes")]
     pub check_mod_updates: bool,
+    /// Что из настроек игры общее для всех сборок (пусто — у каждой сборки всё своё).
+    #[serde(default)]
+    pub shared_options: Vec<crate::shared_options::Part>,
     /// Сколько дней удалённая сборка лежит в корзине целиком (1–60, по умолчанию 30). Потом её
     /// папка удаляется, а рецепт остаётся в истории.
     #[serde(default = "default_trash_days")]
@@ -512,6 +515,7 @@ impl Default for GlobalSettings {
             download_limit_kbps: 0,
             check_launcher_updates: true,
             check_mod_updates: true,
+            shared_options: Vec::new(),
             trash_days: default_trash_days(),
             system_notifications: true,
             notification_sound: true,

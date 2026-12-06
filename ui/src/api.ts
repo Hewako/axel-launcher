@@ -63,6 +63,7 @@ export interface Instance {
   description?: string;
   color?: string;
   favorite?: boolean;
+  own_options?: boolean;
   archived?: boolean;
   auth_mode: AuthMode;
   account?: string;
@@ -77,9 +78,9 @@ export interface Instance {
 }
 export interface Hooks { pre?: string; post_exit?: string; post_crash?: string; wrapper?: string; approved?: string }
 
-export interface ProfileMeta { group?: string; description?: string; color?: string; favorite: boolean; archived: boolean }
+export interface ProfileMeta { group?: string; description?: string; color?: string; favorite: boolean; archived: boolean; own_options: boolean }
 export interface CloneParts { mods: boolean; configs: boolean; resources: boolean; worlds: boolean }
-export const metaOf = (i: Instance): ProfileMeta => ({ group: i.group, description: i.description, color: i.color, favorite: !!i.favorite, archived: !!i.archived });
+export const metaOf = (i: Instance): ProfileMeta => ({ group: i.group, description: i.description, color: i.color, favorite: !!i.favorite, archived: !!i.archived, own_options: !!i.own_options });
 /** Что можно перенести между профилями (совпадает с ядром, instance::ops::SHARABLE). */
 export const SHARABLE: [string, string][] = [
   ["mods", t("Моды (только при том же загрузчике; уже имеющиеся не заменяются)")],
@@ -166,10 +167,11 @@ export interface AppInfo {
 export interface VersionEntry { id: string; type: string; releaseTime: string }
 export interface LoaderVersion { version: string; stable: boolean }
 export interface AccountRef { provider: Provider; uuid: string; name: string; owns_java_edition: boolean; checked_at: number; skin_url?: string; skin_variant?: string }
+export type SharedPart = "controls" | "sound" | "language" | "resourcepacks";
 export interface GlobalSettings {
   launch: LaunchOverrides; theme: string; streamer_mode: boolean; default_account?: string;
   language: string; accent?: string; ui_scale: number; compact: boolean; font: string; first_run_done: boolean;
-  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
+  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
 }
 export interface WorldBackup { world: string; file: string; size: number; created_at: number }
 /** Строка различия: что, в первом профиле, во втором. */

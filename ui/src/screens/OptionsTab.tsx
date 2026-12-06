@@ -2,7 +2,7 @@
 // конфликты клавиш, пресеты, импорт и экспорт раскладки.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { errText, gameOptions, type Instance, type OptCategory, type OptionsView } from "../api";
+import { api, errText, gameOptions, metaOf, type Instance, type OptCategory, type OptionsView, type SharedPart } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
 import { t } from "../i18n";
 
@@ -81,7 +81,29 @@ function actionName(id: string): string {
   return slot ? t("Слот {0}", slot[1]) : ACTIONS[a] ?? a;
 }
 
-export function OptionsTab({ inst, running }: { inst: Instance; running: boolean }) {
+/** Что общее для всех сборок и берёт ли его эта сборка (живая синхронизация, идея 5). */
+function SharedNote({ inst, onChanged }: { inst: Instance; onChanged: (i: Instance) => void }) {
+  const dialog = useDialog();
+  const [parts, setParts] = useState<SharedPart[] | null>(null);
+  useEffect(() => { api.globalSettings().then((g) => setParts(g.shared_options ?? [])).catch(() => setParts([])); }, []);
+  if (!parts?.length) return null;
+  const names: Record<SharedPart, string> = { controls: t("управление"), sound: t("звук"), language: t("язык"), resourcepacks: t("ресурспаки") };
+  const own = !!inst.own_options;
+  const toggle = async (v: boolean) => {
+    try { onChanged(await api.updateInstance(inst.id, { meta: { ...metaOf(inst), own_options: v } })); }
+    catch (e) { await dialog.alert(t("Не сохранено"), errText(e)); }
+  };
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <p className="small" style={{ marginTop: 0 }}>
+        {own ? t("У этой сборки всё своё, общие настройки не подтягиваются.") : t("Общие для всех сборок: {0}. Что поменяете здесь, другие сборки возьмут при следующем запуске.", parts.map((p) => names[p]).join(", "))}
+      </p>
+      <label className="row small"><input type="checkbox" checked={own} onChange={(e) => toggle(e.target.checked)} /> {t("У этой сборки свои настройки")}</label>
+    </div>
+  );
+}
+
+export function OptionsTab({ inst, running, onChanged }: { inst: Instance; running: boolean; onChanged: (i: Instance) => void }) {
   const dialog = useDialog();
   const [view, setView] = useState<OptionsView | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -132,6 +154,7 @@ export function OptionsTab({ inst, running }: { inst: Instance; running: boolean
   return (
     <div className="ov">
       <div className="stack">
+      <SharedNote inst={inst} onChanged={onChanged} />
       {running && <div className="alert warn" style={{ marginBottom: 12 }}><span>{t("Игра запущена: при выходе она перезапишет настройки, поэтому сохранить можно после закрытия.")}</span></div>}
       {view.conflicts.length > 0 && (
         <div className="alert warn" style={{ marginBottom: 12 }}>
