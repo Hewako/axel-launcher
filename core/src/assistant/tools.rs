@@ -83,9 +83,10 @@ fn title(a: &Action) -> String {
         Action::SetJvmArgs { args } if args.is_empty() => "Убрать свои аргументы Java".into(),
         Action::SetJvmArgs { args } => format!("Аргументы Java: {}", clip(&args.join(" "), 160)),
         Action::ResetJava => "Выбирать Java автоматически".into(),
-        Action::DatapackFile { path, .. } => {
-            format!("Добавить в датапак сборки {path} (во все миры)")
-        }
+        Action::DatapackFile { path, content } => match datapack::describe(path, content) {
+            Some(d) => d,
+            None => format!("Добавить в датапак сборки {path} (во все миры)"),
+        },
     }
 }
 
@@ -265,10 +266,23 @@ pub(super) fn schema() -> Value {
             &["reason"],
         ),
         tool(
-            "propose_datapack_file",
-            "Suggest adding a recipe, tag, loot table or advancement JSON to the build's data pack (copied into every world).",
-            json!({"path": s("Like data/axel/recipe/name.json or data/minecraft/tags/item/name.json"), "content": s("The JSON file content"), "reason": reason}),
-            &["path", "content", "reason"],
+            "propose_recipe",
+            "Suggest a new crafting table recipe (added to every world of the build). Give items by id like minecraft:dirt; #minecraft:planks means any item of that tag. Shapeless: give ingredients and leave pattern empty. Shaped: pattern of 1-3 rows of up to 3 symbols (space = empty slot) and key mapping each symbol to an item.",
+            json!({
+                "ingredients": {"type": "array", "items": {"type": "string"}, "description": "Shapeless recipe: one entry per item (2 dirt = two entries)"},
+                "pattern": {"type": "array", "items": {"type": "string"}, "description": "Shaped recipe rows, like [\"##\", \"##\"]"},
+                "key": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Shaped recipe: symbol to item, like {\"#\": \"minecraft:oak_planks\"}"},
+                "result": s("Item id of the result"),
+                "count": {"type": "integer", "description": "How many result items, 1-64"},
+                "reason": reason,
+            }),
+            &["result", "count", "reason"],
+        ),
+        tool(
+            "propose_item_tag",
+            "Suggest adding items to an item tag (in every world of the build), so recipes of other mods accept them.",
+            json!({"tag": s("Tag like c:ingots/copper"), "items": {"type": "array", "items": {"type": "string"}}, "reason": reason}),
+            &["tag", "items", "reason"],
         ),
     ])
 }
@@ -330,10 +344,72 @@ pub(super) async fn run(store: &InstanceStore, id: &str, name: &str, args: &Valu
                 .unwrap_or_default(),
         },
         "propose_reset_java" => Action::ResetJava,
-        "propose_datapack_file" => Action::DatapackFile {
-            path: arg(args, "path").into(),
-            content: args["content"].as_str().unwrap_or_default().into(),
-        },
+        "propose_recipe" | "propose_item_tag" => {
+            let list = |k: &str| -> Vec<String> {
+                args[k]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let version = match store.get(id) {
+                Ok(inst) => inst.game_version,
+                Err(e) => return Outcome::Refused(e.to_string()),
+            };
+            let mut named = list("ingredients");
+            named.extend(list("items"));
+            named.push(arg(args, "result").to_string());
+            if let Some(m) = args["key"].as_object() {
+                named.extend(m.values().filter_map(|v| v.as_str().map(str::to_string)));
+            }
+            let jar = store
+                .data()
+                .versions()
+                .join(&version)
+                .join(format!("{version}.jar"));
+            if let Some(known) = datapack::vanilla_ids(&jar)
+                && let Err(why) = datapack::check_vanilla(&named, &known)
+            {
+                return Outcome::Refused(why);
+            }
+            let built = if name == "propose_recipe" {
+                let keys: Vec<(char, String)> = args["key"]
+                    .as_object()
+                    .map(|m| {
+                        m.iter()
+                            .filter_map(|(k, v)| {
+                                let mut c = k.chars();
+                                match (c.next(), c.next(), v.as_str()) {
+                                    (Some(c), None, Some(v)) => Some((c, v.to_string())),
+                                    _ => None,
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let count = args["count"].as_u64().unwrap_or(1).min(u32::MAX as u64) as u32;
+                datapack::recipe(
+                    &version,
+                    &list("ingredients"),
+                    &list("pattern"),
+                    &keys,
+                    arg(args, "result"),
+                    count,
+                )
+            } else {
+                datapack::item_tag(&version, arg(args, "tag"), &list("items"))
+            };
+            match built {
+                Ok(b) => Action::DatapackFile {
+                    path: b.path,
+                    content: b.content,
+                },
+                Err(why) => return Outcome::Refused(why),
+            }
+        }
         other => return Outcome::Refused(format!("unknown tool {other}")),
     };
     match validate(store, id, &action) {
@@ -697,13 +773,14 @@ mod tests {
             ),
             ("propose_install_mod", json!({"project": "../../x"})),
             (
-                "propose_datapack_file",
-                json!({"path": "data/a/functions/x.json", "content": "{}"}),
+                "propose_recipe",
+                json!({"ingredients": ["../../x"], "result": "stick", "count": 1}),
             ),
             (
-                "propose_datapack_file",
-                json!({"path": "data/a/recipe/x.json", "content": "nope"}),
+                "propose_recipe",
+                json!({"pattern": ["AB"], "key": {"A": "dirt"}, "result": "stick", "count": 1}),
             ),
+            ("propose_item_tag", json!({"tag": "c:x", "items": []})),
             ("read_config", json!({"path": "../../../etc/passwd"})),
             ("delete_everything", json!({})),
         ] {

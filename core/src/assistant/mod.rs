@@ -148,22 +148,40 @@ pub struct Reply {
 const MAX_ROUNDS: usize = 6;
 
 fn system_prompt(english: bool) -> String {
-    let lang = if english {
-        "Answer in English."
+    let (lang, yes, no) = if english {
+        ("Answer in English.", "Yes, do it", "No")
     } else {
-        "Отвечай по-русски." // не текст интерфейса
+        ("Отвечай по-русски.", "Да, сделать", "Нет") // не текст интерфейса
     };
     format!(
         "You are the Mod Doctor helper inside the Axel' Minecraft launcher. You help one player with one \
 modpack (build). {lang} Write simply and briefly, like a friendly person, without jargon; explain any \
 term you must use. Base every claim on the build facts below or on tool results; if you are not sure, \
 say so and suggest how to check. Never invent mods, versions or config keys.\n\
-You cannot change anything yourself. To fix something, call one of the propose_* tools: the player \
-sees your suggestion with a Yes/No button, and nothing changes until they press Yes. Explain in your \
-answer what the suggestion does and why. Every change can be rolled back in the Rollback tab.\n\
-Recipes and item tags are changed only with propose_datapack_file (a data pack copied into every world \
-of the build), never by editing mod files."
+You cannot change anything yourself. To fix something, call one of the propose_* tools in this same \
+reply: never write that you will suggest something without calling the tool. The player then sees \
+your suggestion as a card with the buttons «{yes}» and «{no}», and nothing changes until they press \
+«{yes}», so never say that it is already done. Explain in your answer what the suggestion does and why. Every change can be rolled back in \
+the Rollback tab.\n\
+New crafting recipes: propose_recipe. Items in tags: propose_item_tag. They go into a data pack copied \
+into every world of the build; never edit mod files for this.\n"
     )
+}
+
+/// Похоже, что модель пообещала предложение, но инструмент не вызвала.
+fn promised(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "нажмите",   // не текст интерфейса
+        "предлагаю", // не текст интерфейса
+        "предложу",  // не текст интерфейса
+        "press ",
+        "i suggest",
+        "i will suggest",
+        "i'll suggest",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
 }
 
 /// Задать вопрос о сборке. `history` — прошлые сообщения этого разговора (без системного).
@@ -215,6 +233,7 @@ pub async fn ask(
         watch_idle();
     }
     let mut proposals = Vec::new();
+    let mut nudged = false;
     for _ in 0..MAX_ROUNDS {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
@@ -238,6 +257,17 @@ pub async fn ask(
             .unwrap_or_default()
             .trim()
             .to_string();
+        if calls.is_empty() && proposals.is_empty() && !nudged && promised(&text) {
+            // Маленькая модель любит писать «Нажмите Да», забыв вызвать инструмент: один раз
+            // напоминаем, иначе игрок ждёт кнопку, которой нет.
+            nudged = true;
+            messages.push(serde_json::json!({"role": "assistant", "content": text}));
+            messages.push(serde_json::json!({
+                "role": "user",
+                "content": "You described a change but did not call a propose_* tool, so the player sees no button. Call the right propose_* tool now. If no change is needed, answer again without asking to press anything.",
+            }));
+            continue;
+        }
         if calls.is_empty() {
             return Ok(Reply {
                 text: strip_think(&text),
@@ -316,10 +346,80 @@ mod tests {
     }
 
     #[test]
+    fn promise_without_tool_is_noticed() {
+        assert!(promised("Нажмите **Да**, чтобы я выключил мод."));
+        assert!(promised("I will suggest turning it off."));
+        assert!(!promised(
+            "Игра вылетает из-за нехватки памяти, это видно в логе."
+        ));
+    }
+
+    #[test]
     fn think_block_is_removed() {
         assert_eq!(strip_think("<think>hmm</think>\nОтвет"), "Ответ");
         assert_eq!(strip_think("Ответ"), "Ответ");
         assert_eq!(clip("абвгд", 3), "абв…");
+    }
+
+    /// Сеть и ~2,7 ГБ: скачать помощника и задать настоящие вопросы о сборке со сломанным модом.
+    /// `AXEL_AI_DATA=<папка> cargo test -p axel-core --lib real_assistant -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn real_assistant() {
+        use crate::loader::LoaderKind;
+        let root = std::path::PathBuf::from(std::env::var("AXEL_AI_DATA").unwrap());
+        let data = DataDir::new(root.clone());
+        let cancel = Cancel::new();
+        install(&data, None, &cancel).await.unwrap();
+        assert!(status(&data).installed);
+        let store = InstanceStore::new(data);
+        let inst = store
+            .create(
+                "Проверка помощника",
+                "1.21.11",
+                LoaderKind::Fabric,
+                Some("0.16.10".into()),
+            )
+            .unwrap();
+        let game = store.game_dir(&inst.id).unwrap();
+        std::fs::create_dir_all(game.join("mods")).unwrap();
+        std::fs::create_dir_all(game.join("crash-reports")).unwrap();
+        for (file, id) in [
+            ("sodium-0.6.jar", "sodium"),
+            ("iris-1.8.jar", "iris"),
+            ("optifabric-1.14.jar", "optifabric"),
+        ] {
+            let mut z =
+                zip::ZipWriter::new(std::fs::File::create(game.join("mods").join(file)).unwrap());
+            z.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(
+                &mut z,
+                format!(r#"{{"schemaVersion":1,"id":"{id}","version":"1.0","name":"{id}"}}"#)
+                    .as_bytes(),
+            )
+            .unwrap();
+            z.finish().unwrap();
+        }
+        std::fs::write(
+            game.join("crash-reports/crash-2026-12-07_10.00.00-client.txt"),
+            "---- Minecraft Crash Report ----\nDescription: Initializing game\n\njava.lang.RuntimeException: Mixin transformation of net.minecraft.class_757 failed\n\tat optifabric.patcher...\nCaused by: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: Critical injection failure: @Inject in iris.mixins.json:MixinGameRenderer from mod iris conflicts with OptiFine\n",
+        )
+        .unwrap();
+        for q in [
+            "Почему игра вылетает и что сделать?",
+            "Добавь крафт: из одной земли получается 4 палки",
+        ] {
+            let t = std::time::Instant::now();
+            let r = ask(&store, &inst.id, false, false, &[], q, &cancel)
+                .await
+                .unwrap();
+            println!("\n### {q} ({:?})\n{}\n", t.elapsed(), r.text);
+            for p in &r.proposals {
+                println!("  → {} | {} | {:?}", p.title, p.reason, p.action);
+            }
+        }
+        stop().await;
     }
 
     #[tokio::test]

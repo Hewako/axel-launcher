@@ -635,6 +635,8 @@ export const CORE_EN: Record<string, string> = {
   "Аргументы Java: {0}": "Java arguments: {0}",
   "Выбирать Java автоматически": "Pick Java automatically",
   "Добавить в датапак сборки {0} (во все миры)": "Add {0} to the build's data pack (in every world)",
+  "Крафт: {0} → {1} (во всех мирах сборки)": "Recipe: {0} → {1} (in every world of the build)",
+  "Тег {0}: добавить {1} (во всех мирах сборки)": "Tag {0}: add {1} (in every world of the build)",
   "Непонятный проект Modrinth: {0}": "Unclear Modrinth project: {0}",
   "В {0} нет такого текста, сначала прочитайте файл": "{0} has no such text, read the file first",
   "Столько памяти дать нельзя: {0} МБ при {1} МБ на компьютере": "Can't give that much memory: {0} MB with {1} MB on the computer",
