@@ -7,7 +7,9 @@ compile_error!(
 );
 
 pub mod account;
+pub mod ai;
 pub mod archive;
+pub mod assistant;
 pub mod catalog;
 pub mod compare;
 pub mod configs;

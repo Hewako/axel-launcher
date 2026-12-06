@@ -10,77 +10,16 @@
 //! переводом заменяются метками `{1}`, `{2}`…; если модель потеряла метку, строка остаётся
 //! английской. Уже переведённые строки берутся из кэша пака.
 
-use crate::download::{self, Cancel, Expected, ProgressFn, Task, Verify};
+use crate::ai::{Remote, Server};
+use crate::download::{Cancel, ProgressFn};
 use crate::error::{Error, IoContext, Result};
-use crate::metadata::rules::{Arch, Os};
 use crate::paths::DataDir;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-
-/// Выпуск llama.cpp, из которого берётся `llama-server`.
-const LLAMA_BUILD: &str = "b13032";
-
-struct Remote {
-    name: &'static str,
-    url: &'static str,
-    sha256: &'static str,
-    size: u64,
-}
-
-/// Сборка llama.cpp для этой системы. Windows — с Vulkan (без видеокарты сама работает на
-/// процессоре), Linux — только процессор: Vulkan там есть не у всех.
-fn llama_asset() -> Option<Remote> {
-    macro_rules! asset {
-        ($file:literal, $sha:literal, $size:literal) => {
-            Some(Remote {
-                name: $file,
-                url: concat!(
-                    "https://github.com/ggml-org/llama.cpp/releases/download/b13032/",
-                    $file
-                ),
-                sha256: $sha,
-                size: $size,
-            })
-        };
-    }
-    match (Os::current(), Arch::current()) {
-        (Os::Osx, Arch::Arm64) => asset!(
-            "llama-b13032-bin-macos-arm64.tar.gz",
-            "bd78aa4350c940dbc9b9819acbef32737b8b6b4f6c5364d798f96355828e8cac",
-            17_195_580
-        ),
-        (Os::Osx, Arch::X86_64) => asset!(
-            "llama-b13032-bin-macos-x64.tar.gz",
-            "2595a0c93043eb9ad56e842d8341d691eae0195dd14f19a14f958ee90664957c",
-            12_803_066
-        ),
-        (Os::Windows, Arch::X86_64) => asset!(
-            "llama-b13032-bin-win-vulkan-x64.zip",
-            "38e7b2b7f670672fa0e5175dcf4f1f9f5ed70a99f7e75f40d6c00731c5788319",
-            38_682_418
-        ),
-        (Os::Windows, Arch::Arm64) => asset!(
-            "llama-b13032-bin-win-cpu-arm64.zip",
-            "04afd350e31be7eaeb2e23f066f3787818a557f77e7c05ec4551f70eb75349f8",
-            13_560_426
-        ),
-        (Os::Linux, Arch::X86_64) => asset!(
-            "llama-b13032-bin-ubuntu-x64.tar.gz",
-            "97539080fca98323d9deb1400531edcfaa600955f908894715dbfb0d07ac900d",
-            23_818_450
-        ),
-        (Os::Linux, Arch::Arm64) => asset!(
-            "llama-b13032-bin-ubuntu-arm64.tar.gz",
-            "0864d77262aeff04d414c3ad5a8fe17f4ba4a02fc73887e349aebb9847ebf93d",
-            19_359_969
-        ),
-        _ => None,
-    }
-}
 
 /// Модель-переводчик: ревизия репозитория закреплена, файл сверяется по SHA-256.
 const MODEL: Remote = Remote {
@@ -97,37 +36,6 @@ const CACHE_FILE: &str = "axel-cache.json";
 /// Сколько строк переводится одновременно.
 const PARALLEL: usize = 4;
 
-fn ai_dir(data: &DataDir) -> PathBuf {
-    data.root().join("ai")
-}
-fn model_path(data: &DataDir) -> PathBuf {
-    ai_dir(data).join("models").join(MODEL.name)
-}
-fn llama_dir(data: &DataDir) -> PathBuf {
-    ai_dir(data).join(format!("llama-{LLAMA_BUILD}"))
-}
-
-/// Найти `llama-server` в распакованной сборке (в архивах он лежит в подпапке или в корне).
-fn server_binary(dir: &Path) -> Option<PathBuf> {
-    let name = if cfg!(windows) {
-        "llama-server.exe"
-    } else {
-        "llama-server"
-    };
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).ok()?.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if e.file_name() == name {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct Status {
     /// Переводчик скачан и готов.
@@ -139,194 +47,59 @@ pub struct Status {
 }
 
 pub fn status(data: &DataDir) -> Status {
-    let Some(asset) = llama_asset() else {
-        return Status {
+    match crate::ai::missing_bytes(data, &MODEL) {
+        None => Status {
             installed: false,
             download_bytes: 0,
             unsupported: true,
-        };
-    };
-    let model_ok = std::fs::metadata(model_path(data)).is_ok_and(|m| m.len() == MODEL.size);
-    let llama_ok = server_binary(&llama_dir(data)).is_some();
-    Status {
-        installed: model_ok && llama_ok,
-        download_bytes: if model_ok { 0 } else { MODEL.size }
-            + if llama_ok { 0 } else { asset.size },
-        unsupported: false,
+        },
+        Some(n) => Status {
+            installed: n == 0,
+            download_bytes: n,
+            unsupported: false,
+        },
     }
 }
 
-/// Скачать движок и модель (только то, чего нет). Архив движка распаковывается во временную
-/// папку рядом и переносится целиком — недораспакованный движок не окажется на месте.
+/// Скачать движок и модель-переводчик (только то, чего нет).
 pub async fn install(
     data: &DataDir,
     on_progress: Option<ProgressFn>,
     cancel: &Cancel,
 ) -> Result<()> {
-    let asset = llama_asset().ok_or_else(|| {
-        Error::invalid("Машинный перевод для этой системы пока не поддерживается")
-    })?;
-    let mut tasks = Vec::new();
-    let model = model_path(data);
-    if !std::fs::metadata(&model).is_ok_and(|m| m.len() == MODEL.size) {
-        tasks.push(Task {
-            url: MODEL.url.into(),
-            dest: model.clone(),
-            expected: Expected::Sha256(MODEL.sha256.into()),
-            size: Some(MODEL.size),
-        });
-    }
-    let dir = llama_dir(data);
-    let archive = data.tmp().join(asset.name);
-    let need_llama = server_binary(&dir).is_none();
-    if need_llama {
-        tasks.push(Task {
-            url: asset.url.into(),
-            dest: archive.clone(),
-            expected: Expected::Sha256(asset.sha256.into()),
-            size: Some(asset.size),
-        });
-    }
-    download::download_all(tasks, 2, Verify::Full, on_progress, cancel).await?;
-    if !need_llama {
-        return Ok(());
-    }
-    let staging = crate::paths::unique_sibling(&dir, "staging");
-    let (a, s) = (archive.clone(), staging.clone());
-    tokio::task::spawn_blocking(move || {
-        if a.extension().is_some_and(|e| e == "zip") {
-            crate::archive::extract_zip(&a, &s)
-        } else {
-            crate::archive::extract_tar_gz(&a, &s)
-        }
-    })
-    .await
-    .map_err(|e| Error::invalid(format!("Распаковка переводчика прервана: {e}")))??;
-    let _ = std::fs::remove_file(&archive);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).at(&dir)?;
-    }
-    std::fs::rename(&staging, &dir).at(&dir)?;
-    if server_binary(&dir).is_none() {
-        return Err(Error::invalid("В архиве llama.cpp нет llama-server"));
-    }
-    Ok(())
+    crate::ai::install(data, &MODEL, on_progress, cancel).await
 }
 
-/// Клиент только для локального сервера: общий `net::client()` ходит лишь по HTTPS,
-/// а сервер слушает HTTP на 127.0.0.1. Прокси не используется.
-fn local_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .expect("HTTP-клиент с настройками по умолчанию собирается всегда")
-    })
-}
-
-/// Запущенный на время перевода `llama-server`. Закрывается вместе с объектом.
-struct Server {
-    _child: tokio::process::Child,
-    url: String,
-    key: String,
-}
-
-impl Server {
-    async fn start(data: &DataDir, cancel: &Cancel) -> Result<Server> {
-        let bin = server_binary(&llama_dir(data))
-            .ok_or_else(|| Error::invalid("Переводчик не скачан"))?;
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .map(|a| a.port())
-            .map_err(|e| Error::invalid(format!("Нет свободного порта для переводчика: {e}")))?;
-        let key = hex::encode(rand::random::<[u8; 16]>());
-        let mut cmd = tokio::process::Command::new(&bin);
-        cmd.arg("-m")
-            .arg(model_path(data))
-            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args([
-                "-c",
-                &(4096 * PARALLEL).to_string(),
-                "-np",
-                &PARALLEL.to_string(),
-            ])
-            .args(["--jinja", "--api-key", &key])
-            .current_dir(bin.parent().unwrap_or(Path::new(".")))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let child = cmd.spawn().at(&bin)?;
-        let server = Server {
-            _child: child,
-            url: format!("http://127.0.0.1:{port}"),
-            key,
-        };
-        // Модель грузится несколько секунд; ждём /health не дольше 3 минут.
-        for _ in 0..360 {
-            if cancel.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            let ok = local_client()
-                .get(format!("{}/health", server.url))
-                .send()
-                .await
-                .is_ok_and(|r| r.status().is_success());
-            if ok {
-                return Ok(server);
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+/// Перевести одну строку.
+async fn translate(server: &Server, text: &str, terms: &[(String, String)]) -> Result<String> {
+    let mut prompt = String::new();
+    if !terms.is_empty() {
+        prompt.push_str("Reference the following translations:\n");
+        for (en, ru) in terms {
+            prompt.push_str(&format!("{en} translates to {ru}\n"));
         }
-        Err(Error::invalid("Переводчик не запустился за 3 минуты"))
+        prompt.push('\n');
     }
-
-    async fn translate(&self, text: &str, terms: &[(String, String)]) -> Result<String> {
-        let mut prompt = String::new();
-        if !terms.is_empty() {
-            prompt.push_str("Reference the following translations:\n");
-            for (en, ru) in terms {
-                prompt.push_str(&format!("{en} translates to {ru}\n"));
-            }
-            prompt.push('\n');
-        }
-        prompt.push_str("Translate the following text from a Minecraft mod into Russian. ");
-        if text.contains("{1}") {
-            prompt.push_str("Keep markers like {1}, {2} exactly as they are. ");
-        }
-        prompt.push_str(
-            "Note that you should only output the translated result without any additional explanation:\n\n",
-        );
-        prompt.push_str(text);
-        let body = serde_json::json!({
-            "model": "m",
-            "temperature": 0,
-            "max_tokens": 512,
-            "messages": [{"role": "user", "content": prompt}],
-        });
-        let url = format!("{}/v1/chat/completions", self.url);
-        let resp = local_client()
-            .post(&url)
-            .bearer_auth(&self.key)
-            .json(&body)
-            .timeout(Duration::from_secs(300))
-            .send()
-            .await
-            .map_err(|e| crate::net::network_error(&url, e))?;
-        let v: serde_json::Value = crate::net::check_status(&url, resp)
-            .await?
-            .json()
-            .await
-            .map_err(|e| crate::net::network_error(&url, e))?;
-        Ok(v["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_string())
+    prompt.push_str("Translate the following text from a Minecraft mod into Russian. ");
+    if text.contains("{1}") {
+        prompt.push_str("Keep markers like {1}, {2} exactly as they are. ");
     }
+    prompt.push_str(
+        "Note that you should only output the translated result without any additional explanation:\n\n",
+    );
+    prompt.push_str(text);
+    let body = serde_json::json!({
+        "model": "m",
+        "temperature": 0,
+        "max_tokens": 512,
+        "messages": [{"role": "user", "content": prompt}],
+    });
+    let v = server.chat(&body, Duration::from_secs(300)).await?;
+    Ok(v["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_string())
 }
 
 /// Подстановки, которые нельзя переводить: `%s`, `%1$s`, `%d`, `§a`, `{0}`, перенос строки.
@@ -426,7 +199,7 @@ async fn translate_text(
             continue;
         }
         let (masked, found) = mask(body);
-        let ru = server.translate(&masked, &glossary.find(body)).await?;
+        let ru = translate(server, &masked, &glossary.find(body)).await?;
         let Some(ru) = unmask(ru.trim(), &found).filter(|r| !r.is_empty() && !r.contains('\n'))
         else {
             return Ok(None);
@@ -658,7 +431,7 @@ pub async fn translate_mod(
     let mut kept_english = 0;
     if !todo.is_empty() {
         let glossary = Arc::new(vanilla_glossary(data, game_version).await);
-        let server = Arc::new(Server::start(data, cancel).await?);
+        let server = Arc::new(Server::start(data, &MODEL, 4096, PARALLEL, cancel).await?);
         let done = Arc::new(AtomicUsize::new(0));
         on_progress(TranslateProgress { done: 0, total });
         let mut results: Vec<(String, Option<String>)> = Vec::new();
@@ -748,6 +521,7 @@ fn write_file(path: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn mask_round_trip() {
@@ -847,12 +621,8 @@ mod tests {
     }
 
     #[test]
-    fn every_platform_pins_a_hash() {
+    fn model_pins_a_hash() {
         assert_eq!(MODEL.sha256.len(), 64);
-        if let Some(a) = llama_asset() {
-            assert_eq!(a.sha256.len(), 64);
-            assert!(a.url.contains(LLAMA_BUILD) && a.url.ends_with(a.name));
-        }
     }
 
     /// Сеть и ~1 ГБ: скачать переводчик и перевести настоящий мод.

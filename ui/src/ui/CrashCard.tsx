@@ -7,12 +7,14 @@ import { t, tc } from "../i18n";
 
 type Choice = { key: string; title: string; hint: string; run: () => Promise<string | null> };
 
-export function CrashCard({ inst, a, code, onOpenTab, onReport }: {
+export function CrashCard({ inst, a, code, onOpenTab, onReport, onAsk }: {
   inst: Instance;
   a: CrashAnalysis;
   code?: number;
   onOpenTab?: (tab: "mods" | "launch") => void;
   onReport?: () => void;
+  /** Спросить помощника Mod Doctor об этом краше. */
+  onAsk?: (question: string) => void;
 }) {
   const dialog = useDialog();
   const [snap, setSnap] = useState<SnapshotInfo | null>(null);
@@ -45,6 +47,12 @@ export function CrashCard({ inst, a, code, onOpenTab, onReport }: {
       title: t("Откатиться к снимку «{0}»", tc(snap.reason)),
       hint: t("Моды и настройки вернутся к {0}; изменения после этого пропадут (текущее состояние сохранится отдельным снимком).", new Date(snap.created_at * 1000).toLocaleString()),
       run: async () => { await snapshots.restore(inst.id, snap.id); return t("сборка возвращена к снимку «{0}»", tc(snap.reason)); },
+    }] : []),
+    ...(onAsk ? [{
+      key: "ask",
+      title: t("Спросить помощника Mod Doctor"),
+      hint: t("ИИ на компьютере прочитает отчёт о краше и предложит, что сделать. Без вашего «Да» ничего не меняется."),
+      run: async () => { onAsk(t("Игра упала: {0}. Почему и как это исправить?", tc(a.title))); return null; },
     }] : []),
     { key: "none", title: t("Не чинить"), hint: t("Ничего не менять. Разбор останется в журнале, запуск, скорее всего, снова упадёт."), run: async () => t("ничего не меняли") },
   ];

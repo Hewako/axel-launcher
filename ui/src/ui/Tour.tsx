@@ -3,7 +3,7 @@
 // Подсказка, чьего элемента сейчас нет на экране (например, сборок ещё нет), пропускается.
 // Пройденный тур запоминается в этом окне; «Пропустить» и Esc закрывают его сразу.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { errText, mods, sizeText, type TranslatorStatus } from "../api";
+import { assistant, errText, mods, sizeText, type AssistantStatus, type TranslatorStatus } from "../api";
 import { currentLang, t } from "../i18n";
 import { MOD } from "../keys";
 import { pushNote } from "../notify";
@@ -61,6 +61,17 @@ export function Tour({ onClose }: { onClose: () => void }) {
       .catch((e) => pushNote({ kind: "warn", title: t("Переводчик модов не скачался"), body: errText(e) }));
   };
   const offerTranslator = step?.offer === "translator" && translator && !translator.installed && !translator.unsupported;
+  // Помощник Mod Doctor предлагается на том же шаге, на любом языке.
+  const [helper, setHelper] = useState<AssistantStatus | null>(null);
+  const [helperLoading, setHelperLoading] = useState(false);
+  useEffect(() => { assistant.status().then(setHelper).catch(() => {}); }, []);
+  const getHelper = () => {
+    setHelperLoading(true);
+    assistant.install()
+      .then(() => pushNote({ kind: "info", title: t("Помощник Mod Doctor скачан"), body: t("Спрашивайте его на вкладке «Моды → Помощник».") }))
+      .catch((e) => pushNote({ kind: "warn", title: t("Помощник Mod Doctor не скачался"), body: errText(e) }));
+  };
+  const offerHelper = step?.offer === "translator" && helper && !helper.installed && !helper.unsupported;
 
   useLayoutEffect(() => {
     if (!step) return;
@@ -108,6 +119,14 @@ export function Tour({ onClose }: { onClose: () => void }) {
             {downloading
               ? <p className="muted small">{t("Скачивается в фоне, можно продолжать. Когда закончится, придёт уведомление.")}</p>
               : <button className="btn" onClick={getTranslator}>{t("Скачать переводчик")}</button>}
+          </div>
+        )}
+        {offerHelper && (
+          <div className="tour-offer">
+            <p className="small">{t("Помощник Mod Doctor отвечает на вопросы о сборке своими словами и предлагает исправления, но ничего не меняет без вашего «Да». Работает на компьютере, скачивается один раз, {0}.", sizeText(helper.download_bytes))}</p>
+            {helperLoading
+              ? <p className="muted small">{t("Скачивается в фоне, можно продолжать. Когда закончится, придёт уведомление.")}</p>
+              : <button className="btn" onClick={getHelper}>{t("Скачать помощника")}</button>}
           </div>
         )}
         <div className="tour-acts">

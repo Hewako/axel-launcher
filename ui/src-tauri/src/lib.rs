@@ -31,6 +31,8 @@ struct AppState {
     map_assets: Mutex<Option<(String, std::sync::Arc<axel_core::map::Assets>)>>,
     /// Идущая загрузка переводчика или перевод мода: одна за раз, её можно отменить.
     translator_cancel: Mutex<Option<Cancel>>,
+    /// Скачивание модели или ответ помощника Mod Doctor (одно за раз).
+    assistant_cancel: Mutex<Option<Cancel>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -2176,6 +2178,97 @@ fn translator_cancel(state: State<AppState>) {
     }
 }
 
+/// Помощник Mod Doctor: подобранная под компьютер модель и скачана ли она.
+#[tauri::command]
+fn assistant_status(state: State<AppState>) -> axel_core::assistant::Status {
+    axel_core::assistant::status(&state.data)
+}
+
+/// Начать работу помощника (скачивание или ответ): вторая одновременно не запускается.
+fn assistant_begin(state: &AppState) -> CmdResult<Cancel> {
+    let mut slot = state
+        .assistant_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if slot.as_ref().is_some_and(|c| !c.is_cancelled()) {
+        return Err("Помощник уже занят: дождитесь ответа или отмените".into());
+    }
+    let cancel = Cancel::new();
+    *slot = Some(cancel.clone());
+    Ok(cancel)
+}
+
+fn assistant_end(state: &AppState) {
+    *state
+        .assistant_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// Скачать помощника (движок и модель), прогресс — событие `assistant-download`.
+#[tauri::command]
+async fn assistant_install(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let cancel = assistant_begin(&state)?;
+    let progress: axel_core::download::ProgressFn =
+        Arc::new(move |p: &axel_core::download::Progress| {
+            let _ = app.emit("assistant-download", (p.bytes_done, p.bytes_total));
+        });
+    let r = axel_core::assistant::install(&state.data, Some(progress), &cancel).await;
+    assistant_end(&state);
+    r.map_err(err)
+}
+
+#[tauri::command]
+fn assistant_cancel(state: State<AppState>) {
+    if let Some(c) = state
+        .assistant_cancel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+    {
+        c.cancel();
+    }
+}
+
+/// Удалить модель помощника, освободить место.
+#[tauri::command]
+async fn assistant_remove(state: State<'_, AppState>) -> CmdResult<()> {
+    axel_core::assistant::remove(&state.data).await.map_err(err)
+}
+
+/// Вопрос помощнику о сборке. Пока игра запущена, он не отвечает.
+#[tauri::command]
+async fn assistant_ask(
+    state: State<'_, AppState>,
+    id: String,
+    english: bool,
+    history: Vec<axel_core::assistant::Msg>,
+    question: String,
+) -> CmdResult<axel_core::assistant::Reply> {
+    let store = InstanceStore::new(state.data.clone());
+    let running = !state.registry.running_ids().is_empty();
+    let cancel = assistant_begin(&state)?;
+    let r = axel_core::assistant::ask(&store, &id, english, running, &history, &question, &cancel)
+        .await;
+    assistant_end(&state);
+    r.map_err(err)
+}
+
+/// Применить предложение помощника после «Да» игрока.
+#[tauri::command]
+async fn assistant_apply(
+    state: State<'_, AppState>,
+    id: String,
+    proposal: axel_core::assistant::Proposal,
+) -> CmdResult<String> {
+    let store = InstanceStore::new(state.data.clone());
+    let running = state.registry.is_running(&id);
+    let cancel = Cancel::new();
+    axel_core::assistant::apply(&store, &id, &proposal, running, &cancel)
+        .await
+        .map_err(err)
+}
+
 /// Перевести мод машиной в ресурспак сборки и включить пак (ниже остальных).
 /// Прогресс — событие `russify-progress`.
 #[tauri::command]
@@ -3458,6 +3551,7 @@ pub fn run() {
                 registry: LaunchRegistry::default(),
                 login_cancel: Mutex::new(None),
                 translator_cancel: Mutex::new(None),
+                assistant_cancel: Mutex::new(None),
                 room: Mutex::new(None),
                 history_pending: Arc::default(),
                 friends: Arc::default(),
@@ -3633,6 +3727,12 @@ pub fn run() {
             translator_status,
             translator_install,
             translator_cancel,
+            assistant_status,
+            assistant_install,
+            assistant_cancel,
+            assistant_remove,
+            assistant_ask,
+            assistant_apply,
             move_game_dir,
             servers_save,
             server_ping,

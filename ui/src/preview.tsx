@@ -143,6 +143,14 @@ mockIPC((cmd, args) => {
       { project_id: "ru1", slug: "dh-ru", title: "Distant Horizons: русский перевод", description: "Полный перевод меню и настроек Distant Horizons", downloads: 12400, author: "levixx", client_side: "required", categories: [] },
       { project_id: "ru2", slug: "rtf", title: "Russian Translations and Fixes", description: "Russian translations for mods, including Distant Horizons", downloads: 49027, author: "rtf", client_side: "required", categories: [] },
     ];
+    case "assistant_status": return { installed: localStorage.getItem("axel.preview.asst") === "1", download_bytes: 2_740_937_888, unsupported: false, model: "Qwen3.5-4B-Q4_K_M", tier: "medium" };
+    case "assistant_install": return new Promise((r) => setTimeout(() => { localStorage.setItem("axel.preview.asst", "1"); r(null); }, 1500));
+    case "assistant_cancel": case "assistant_remove": return null;
+    case "assistant_ask": return new Promise((r) => setTimeout(() => r({
+      text: "Судя по отчёту о падении, игру роняет мод Iris: он не дружит с OptiFine, а в сборке стоят оба. Достаточно выключить один из них. Я бы оставил Iris, он новее и работает с Sodium.",
+      proposals: [{ action: { kind: "set_mod_enabled", file_name: "OptiFine_1.21.1_HD_U_J1.jar", enabled: false }, title: "Выключить мод OptiFine_1.21.1_HD_U_J1.jar", reason: "Конфликтует с Iris, из-за этого игра падает при входе в мир." }],
+    }), 1200));
+    case "assistant_apply": return new Promise((r) => setTimeout(() => r("Выключить мод OptiFine_1.21.1_HD_U_J1.jar"), 600));
     case "translator_status": return { installed: false, download_bytes: 968_222_560, unsupported: false };
     case "translator_install": return new Promise((r) => setTimeout(() => r(null), 1500));
     case "translator_cancel": return null;

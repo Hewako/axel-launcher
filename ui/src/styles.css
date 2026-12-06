@@ -721,3 +721,25 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .swatches { display: inline-flex; gap: 4px; }
 .swatches button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
 .swatches button[aria-checked="true"] { border-color: var(--text); }
+
+/* Помощник Mod Doctor */
+.asst-intro { display: grid; gap: 10px; max-width: 720px; justify-items: start; }
+.asst-intro .alert, .asst-progress { justify-self: stretch; }
+.asst-intro h3, .asst-head h3 { margin: 0; }
+.asst-progress { display: flex; gap: 10px; align-items: center; }
+.asst-progress progress { flex: 1; }
+.asst { display: grid; gap: 12px; }
+.asst-head { display: flex; gap: 10px; align-items: baseline; }
+.asst-log { display: grid; gap: 10px; max-height: 56vh; overflow: auto; padding-right: 4px; }
+.asst-empty { display: grid; gap: 8px; }
+.asst-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.asst-msg { display: grid; gap: 8px; max-width: 80%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); }
+.asst-msg.user { justify-self: end; background: var(--bg); }
+.asst-msg.assistant { justify-self: start; }
+.asst-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
+.asst-prop { display: grid; gap: 6px; padding: 10px; border-radius: 8px; border: 1px solid var(--accent); background: var(--panel); }
+.asst-prop.no { border-color: var(--line); opacity: .7; }
+.asst-prop.done { border-color: var(--line); }
+.asst-acts { display: flex; gap: 8px; }
+.asst-input { display: flex; gap: 8px; align-items: flex-end; }
+.asst-input textarea { flex: 1; resize: vertical; min-height: 44px; }

@@ -809,9 +809,16 @@ async fn run(
         GameEvent::Log { line, .. } => line_cb(LaunchEvent::Log { line }),
         GameEvent::Started { .. } => {}
     });
+    // Помощник Mod Doctor освобождает память и видеокарту для игры; его датапак — во все миры.
+    crate::assistant::stop().await;
+    let jar_info = crate::worlds::game_jar_info(&installed.client_jar).ok();
+    let _ = crate::assistant::datapack::sync(
+        &game_dir,
+        jar_info.as_ref().and_then(|j| j.data_pack_format),
+    );
     // Миры: сохранённые в более новой версии игры и «рискованный» запуск — сначала бэкап.
     let backups_dir = crate::worlds::backups_dir(data, &inst.id);
-    if let Ok(jar) = crate::worlds::game_jar_info(&installed.client_jar)
+    if let Some(jar) = jar_info
         && let Some(game_wv) = jar.world_version
     {
         let worlds = crate::worlds::list(&game_dir, &backups_dir);

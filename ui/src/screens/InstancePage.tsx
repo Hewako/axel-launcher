@@ -15,6 +15,7 @@ import { ResourcesTab } from "./ResourcesTab";
 import { ConfigsTab } from "./ConfigsTab";
 import { OptionsTab } from "./OptionsTab";
 import { DepsTab } from "./DepsTab";
+import { AssistantTab } from "./AssistantTab";
 import { Overview } from "./Overview";
 import { Icon } from "../ui/icons";
 import { nick, useStreamer } from "../streamer";
@@ -24,20 +25,20 @@ import { t, tc } from "../i18n";
 /** Починка «Починить и играть» в процессе. */
 export type FixRun = { step: 0 | 1 | 2 | 3; off: string[]; at: number; warnings: string[] };
 
-export type Tab = "overview" | "mods" | "deps" | "resources" | "configs" | "options" | "launch" | "snapshots" | "servers" | "profile";
+export type Tab = "overview" | "mods" | "deps" | "assistant" | "resources" | "configs" | "options" | "launch" | "snapshots" | "servers" | "profile";
 type Main = "overview" | "mods" | "rollback" | "game";
-type Sub = "mods" | "resources" | "deps" | "launch" | "options" | "servers" | "profile";
+type Sub = "mods" | "resources" | "deps" | "assistant" | "launch" | "options" | "servers" | "profile";
 
 /** Вариант F: 4 вкладки вместо 10, остальное — подвкладки (docs/INTERFACE_F.md). */
 const MAIN: [Main, string][] = [["overview", t("Обзор")], ["mods", t("Моды")], ["rollback", t("Откат")], ["game", t("Игра")]];
 const SUBS: Record<"mods" | "game", [Sub, string][]> = {
-  mods: [["mods", t("Список")], ["resources", t("Ресурсы и конфиги")], ["deps", t("Зависимости")]],
+  mods: [["mods", t("Список")], ["resources", t("Ресурсы и конфиги")], ["deps", t("Зависимости")], ["assistant", t("Помощник")]],
   game: [["launch", t("Запуск и память")], ["options", t("Настройки игры")], ["servers", t("Серверы")], ["profile", t("О сборке")]],
 };
 function place(tab: Tab): [Main, Sub | undefined] {
   switch (tab) {
     case "overview": return ["overview", undefined];
-    case "mods": case "deps": return ["mods", tab];
+    case "mods": case "deps": case "assistant": return ["mods", tab];
     case "resources": case "configs": return ["mods", "resources"];
     case "snapshots": return ["rollback", undefined];
     default: return ["game", tab];
@@ -372,6 +373,9 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
   const dialog = useDialog();
   const [[main, sub], setPlace] = useState<[Main, Sub | undefined]>(() => place(initialTab ?? "overview"));
   const go = (tab: Tab) => setPlace(place(tab));
+  // Вопрос помощнику, с которым пришли из разбора краша.
+  const [askSeed, setAskSeed] = useState<string | undefined>();
+  const askAssistant = (q: string) => { setAskSeed(q); go("assistant"); };
   const subOf = (m: "mods" | "game") => (main === m && sub ? sub : SUBS[m][0][0]);
   const [reload, setReload] = useState(0);
   const [disk, setDisk] = useState<number | null>(null);
@@ -519,7 +523,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
       {main === "overview" && (
         <div className="stack">
           {state?.phase === "failed" && state.error && <div className="alert err" style={{ whiteSpace: "pre-line" }}><div className="h">{t("Запуск не удался")}</div><span>{state.error}</span></div>}
-          {state?.phase === "done" && state.exit?.analysis && <CrashCard inst={inst} a={state.exit.analysis} code={state.exit.code} onOpenTab={go} />}
+          {state?.phase === "done" && state.exit?.analysis && <CrashCard inst={inst} a={state.exit.analysis} code={state.exit.code} onOpenTab={go} onAsk={askAssistant} />}
           <Overview inst={inst} state={state} doctor={doctor} accounts={accounts} fix={fixRun ? undefined : fix} fixRun={fixRun} onGo={go} onLogs={onLogs} onNew={onNew} liveCrash={!!(state?.phase === "done" && state.exit?.analysis)} bisecting={!!bisect} onBisect={() => bisectStep("start")} />
         </div>
       )}
@@ -533,6 +537,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
               <ConfigsTab key={`c-${inst.id}`} inst={inst} running={isActive(state)} />
             </div>
           )}
+          {subOf("mods") === "assistant" && <AssistantTab key={inst.id} inst={inst} running={isActive(state)} seed={askSeed} onChanged={() => setReload((n) => n + 1)} />}
           {subOf("mods") === "deps" && <DepsTab key={inst.id} inst={inst} running={isActive(state)} onChanged={() => setReload((n) => n + 1)} onCatalog={onCatalog} />}
         </>
       )}

@@ -396,6 +396,34 @@ export type Side = "client" | "server" | "both" | "unknown";
 export interface ModMeta { loader: string; id: string; name: string; version: string; side: Side; dependencies: { id: string; range: string; kind: string }[]; mixins: string[] }
 export interface LockEntry { path: string; sha1: string; source: "modrinth" | "curseforge" | "import" | "manual"; project_id?: string; version_number?: string; title?: string; layer: "base" | "user"; pinned?: boolean }
 export interface ModFile { file_name: string; rel_path: string; enabled: boolean; size: number; sha1: string; mods: ModMeta[]; read_error?: string; source?: LockEntry; world_content: boolean; icon?: string; russian?: "no_text" | "builtin" | "pack" | "missing" }
+export interface AssistantStatus { installed: boolean; download_bytes: number; unsupported: boolean; model: string; tier: HardwareTier }
+export interface AssistantMsg { role: "user" | "assistant"; content: string }
+export type AssistantAction =
+  | { kind: "set_mod_enabled"; file_name: string; enabled: boolean }
+  | { kind: "remove_mod"; file_name: string }
+  | { kind: "install_mod"; project: string }
+  | { kind: "update_mod"; file_name: string }
+  | { kind: "edit_config"; path: string; find: string; replace: string }
+  | { kind: "set_memory"; max_mb: number }
+  | { kind: "set_jvm_args"; args: string[] }
+  | { kind: "reset_java" }
+  | { kind: "datapack_file"; path: string; content: string };
+export interface AssistantProposal { action: AssistantAction; title: string; reason: string }
+export interface AssistantReply { text: string; proposals: AssistantProposal[] }
+
+export const assistant = {
+  status: () => invoke<AssistantStatus>("assistant_status"),
+  /** Скачать помощника; прогресс — событие `assistant-download` [готово, всего]. */
+  install: () => invoke<void>("assistant_install"),
+  /** Отменить скачивание или ответ. */
+  cancel: () => invoke<void>("assistant_cancel"),
+  remove: () => invoke<void>("assistant_remove"),
+  ask: (id: string, english: boolean, history: AssistantMsg[], question: string) =>
+    invoke<AssistantReply>("assistant_ask", { id, english, history, question }),
+  /** Применить предложение после «Да»; итог простыми словами. */
+  apply: (id: string, proposal: AssistantProposal) => invoke<string>("assistant_apply", { id, proposal }),
+};
+
 export interface TranslatorStatus { installed: boolean; download_bytes: number; unsupported: boolean }
 export interface TranslateReport { strings: number; translated: number; kept_english: number }
 export type ModState = "ok" | "warning" | "blocked" | "disabled" | "unknown";
