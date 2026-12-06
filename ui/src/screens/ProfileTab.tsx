@@ -248,13 +248,15 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
     try { onChanged(await importer.settings(inst.id, channel, pinned)); } catch (e) { await dialog.alert(t("Не сохранено"), errText(e)); }
   };
   const [updating, setUpdating] = useState(false);
-  const exportPack = async () => {
-    const path = await saveDialog({ title: t("Экспорт в .mrpack"), defaultPath: `${inst.name}.mrpack`, filters: [{ name: ".mrpack", extensions: ["mrpack"] }] }).catch(() => null);
+  const exportPack = async (cf = false) => {
+    const path = await saveDialog(cf
+      ? { title: t("Экспорт в .zip CurseForge"), defaultPath: `${inst.name}.zip`, filters: [{ name: ".zip CurseForge", extensions: ["zip"] }] }
+      : { title: t("Экспорт в .mrpack"), defaultPath: `${inst.name}.mrpack`, filters: [{ name: ".mrpack", extensions: ["mrpack"] }] }).catch(() => null);
     if (!path) return;
     try {
-      const r = await importer.exportMrpack(inst.id, path, inst.pack?.name ?? inst.name, inst.pack?.version ?? "1.0");
+      const r = await importer.exportPack(inst.id, path, inst.pack?.name ?? inst.name, inst.pack?.version ?? "1.0");
       await dialog.alert(t("Модпак сохранён"), <>
-        <p>{t("Модов ссылками на Modrinth: {0}. Рядом сохранён отчёт с лицензиями:", r.linked)} <span className="mono small">{r.report_path}</span></p>
+        <p>{cf ? t("Модов ссылками на CurseForge: {0}. Рядом сохранён отчёт с лицензиями:", r.linked) : t("Модов ссылками на Modrinth: {0}. Рядом сохранён отчёт с лицензиями:", r.linked)} <span className="mono small">{r.report_path}</span></p>
         {r.bundled.length > 0 && <p className="small" style={{ color: "var(--warn)" }}>{t("В архиве есть файлы без источника. Перед публикацией проверьте их лицензии:")} {r.bundled.map((b) => b.split("/").pop()).join(", ")}</p>}
       </>);
     } catch (e) { await dialog.alert(t("Не сохранено"), errText(e)); }
@@ -407,7 +409,8 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
         <div className="row" style={{ margin: "8px 0 14px" }}>
           <button className="btn" onClick={() => setModal("clone")}>{t("Сделать копию сборки…")}</button>
           <button className="btn" onClick={() => setModal("migrate")}>{t("Перенести на другую версию игры…")}</button>
-          <button className="btn" onClick={exportPack}>{t("Экспорт в .mrpack…")}</button>
+          <button className="btn" onClick={() => exportPack()}>{t("Экспорт в .mrpack…")}</button>
+          <button className="btn" onClick={() => exportPack(true)}>{t("Экспорт в .zip CurseForge…")}</button>
           <button className="btn" disabled={running} onClick={() => setModal("copy")}>{t("Перенести настройки из другой сборки…")}</button>
           <button className="btn" onClick={() => setModal("compare")}>{t("Сравнить с другой сборкой…")}</button>
         </div>

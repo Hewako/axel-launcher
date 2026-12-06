@@ -23,6 +23,7 @@ pub mod install;
 pub mod instance;
 pub mod java;
 pub mod launch;
+pub mod launchers;
 pub mod loader;
 pub mod logmask;
 pub mod map;

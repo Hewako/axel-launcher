@@ -235,7 +235,11 @@ mockIPC((cmd, args) => {
       { owner_id: "old", owner_name: null, owner_loader: null, older: false, world: { folder: "Island", name: "Остров", version_name: "26.3", data_version: 5023, game_mode: "выживание", hardcore: false, last_played: now - 86400 * 20, size: 54_000_000, backups: [] } },
       { owner_id: "shaders", owner_name: "Шейдеры", owner_loader: "Quilt", older: true, world: { folder: "Old", name: "Старый город", version_name: "1.21.11", data_version: 4671, game_mode: "творчество", hardcore: false, last_played: now - 86400 * 90, size: 120_000_000, backups: [] } },
     ];
-    case "import_sources": return { prism: [["/Users/player/Library/Application Support/PrismLauncher/instances/Tech", "Технология+ (1.21.11 · Fabric)"]], official: "/Users/player/Library/Application Support/minecraft" };
+    case "import_sources": return { found: [
+      { path: "/Users/player/Library/Application Support/PrismLauncher/instances/Tech", launcher: "prism", name: "Технология+ (1.21.11 · Fabric)" },
+      { path: "/Users/player/Documents/curseforge/minecraft/Instances/ATM9", launcher: "curseforge", name: "All the Mods 9 (1.20.1 · Forge)" },
+      { path: "/Users/player/Library/Application Support/.ftba/instances/skies", launcher: "ftb", name: "FTB Skies (1.19.2 · Forge)" },
+    ], official: "/Users/player/Library/Application Support/minecraft" };
     case "mods_plan_fps": return { changes: [
       { kind: "add", title: "Lithium", new_version: "0.15.1", reason: "больше FPS", size: 742000 },
       { kind: "add", title: "FerriteCore", new_version: "8.0.0", reason: "больше FPS", size: 128000 },

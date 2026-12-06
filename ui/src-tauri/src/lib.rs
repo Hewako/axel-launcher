@@ -2593,28 +2593,22 @@ async fn server_ping(address: String) -> CmdResult<axel_core::servers::Status> {
 
 #[derive(Serialize)]
 struct ImportSources {
-    prism: Vec<(String, String)>,
+    found: Vec<axel_core::launchers::Found>,
     official: Option<String>,
 }
 
+/// Сборки Prism, MultiMC, CurseForge App, ATLauncher, Technic и FTB App на этом компьютере.
 #[tauri::command]
-fn import_sources() -> ImportSources {
-    ImportSources {
-        prism: axel_core::import::find_prism_instances()
-            .into_iter()
-            .map(|p| {
-                let name = axel_core::import::detect_mmc(&p)
-                    .map(|d| format!("{} ({} · {})", d.name, d.game_version, d.loader.display()))
-                    .unwrap_or_else(|_| {
-                        p.file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                    });
-                (p.display().to_string(), name)
-            })
-            .collect(),
+async fn import_sources() -> ImportSources {
+    tauri::async_runtime::spawn_blocking(|| ImportSources {
+        found: axel_core::launchers::find_all(),
         official: axel_core::import::official_minecraft_dir().map(|p| p.display().to_string()),
-    }
+    })
+    .await
+    .unwrap_or(ImportSources {
+        found: Vec::new(),
+        official: None,
+    })
 }
 
 #[tauri::command]
@@ -2643,7 +2637,7 @@ async fn import_any(
 ) -> CmdResult<axel_core::import::ImportResult> {
     let (store, p) = (store, p.to_path_buf());
     if p.is_dir() {
-        axel_core::import::import_mmc(store, &p).map_err(err)
+        axel_core::launchers::import(store, &p).map_err(err)
     } else if p.extension().is_some_and(|e| e == "mrpack") {
         let mut r = axel_core::import::import_mrpack(
             store,
@@ -2664,7 +2658,7 @@ async fn import_any(
     } else if p.extension().is_some_and(|e| e == "zip") {
         axel_core::import::import_curseforge(store, &p).map_err(err)
     } else {
-        Err("Поддерживаются папка инстанса Prism/MultiMC, .mrpack и .zip CurseForge".into())
+        Err("Поддерживаются папка сборки другого лаунчера, .mrpack и .zip CurseForge".into())
     }
 }
 
@@ -2808,9 +2802,10 @@ struct ExportDone {
     report_path: String,
 }
 
-/// Экспорт профиля в .mrpack и отчёт для автора (лицензии — с Modrinth, без сети «?»).
+/// Экспорт сборки в .mrpack или .zip CurseForge (по расширению) и отчёт для автора
+/// (лицензии — с Modrinth, без сети «?»).
 #[tauri::command]
-async fn export_mrpack(
+async fn export_pack(
     state: State<'_, AppState>,
     id: String,
     path: String,
@@ -2819,8 +2814,15 @@ async fn export_mrpack(
 ) -> CmdResult<ExportDone> {
     let store = InstanceStore::new(state.data.clone());
     let out = std::path::PathBuf::from(&path);
-    let report =
-        axel_core::import::export_mrpack(&store, &id, &out, &name, &version).map_err(err)?;
+    let report = if out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
+        axel_core::import::export_curseforge(&store, &id, &out, &name, &version)
+    } else {
+        axel_core::import::export_mrpack(&store, &id, &out, &name, &version)
+    }
+    .map_err(err)?;
     let ids: Vec<String> = report
         .mods
         .iter()
@@ -3345,7 +3347,7 @@ pub fn run() {
             pack_download,
             pack_check,
             pack_settings,
-            export_mrpack,
+            export_pack,
             pack_update_plan,
             pack_update_apply,
             first_run_info,

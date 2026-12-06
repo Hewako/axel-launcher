@@ -486,9 +486,11 @@ export const worldShare = {
   receive: (id: string, code: string, label: string) => invoke<string>("world_receive", { id, code, label }),
 };
 
+export type OtherLauncher = "prism" | "curseforge" | "atlauncher" | "technic" | "ftb";
+export interface ImportSources { found: { path: string; launcher: OtherLauncher; name: string }[]; official?: string }
 export interface PackPreview { name: string; version: string; game: string; loader: string; optional: string[]; mods: string[]; size: number; free?: number | null; memory_mb: number; memory_set?: number | null }
 export const importer = {
-  sources: () => invoke<{ prism: [string, string][]; official?: string }>("import_sources"),
+  sources: () => invoke<ImportSources>("import_sources"),
   path: (path: string, skipOptional: string[] = [], projectId?: string, versionId?: string) =>
     invoke<ImportResult>("import_path", { path, skipOptional, projectId: projectId ?? null, versionId: versionId ?? null }),
   searchPacks: (query: string, offset = 0, filters: CatalogFilters = {}) => invoke<{ hits: SearchHit[]; total_hits: number }>("modpack_search", { query, offset, filters }),
@@ -499,8 +501,9 @@ export const importer = {
   preview: (path: string) => invoke<PackPreview>("mrpack_preview", { path }),
   gallery: (projectId: string) => invoke<string[]>("catalog_gallery", { projectId }),
   updatePlan: (id: string, path: string) => invoke<PackUpdatePlan>("pack_update_plan", { id, path }),
-  exportMrpack: (id: string, path: string, name: string, version: string) =>
-    invoke<{ linked: number; bundled: string[]; report_path: string }>("export_mrpack", { id, path, name, version }),
+  /** .mrpack или .zip CurseForge — по расширению пути. */
+  exportPack: (id: string, path: string, name: string, version: string) =>
+    invoke<{ linked: number; bundled: string[]; report_path: string }>("export_pack", { id, path, name, version }),
   updateApply: (id: string, path: string, skipOptional: string[], versionId?: string) =>
     invoke<SnapshotInfo>("pack_update_apply", { id, path, skipOptional, versionId: versionId ?? null }),
   link: (path: string, name: string, gameVersion: string, loader: LoaderKind) => invoke<ImportResult>("link_minecraft", { path, name, gameVersion, loader }),

@@ -37,7 +37,7 @@ pub struct ManualFile {
 }
 
 /// Удалить недоделанный профиль, если импорт не удался.
-fn cleanup_on_error<T>(store: &InstanceStore, id: &str, r: Result<T>) -> Result<T> {
+pub(crate) fn cleanup_on_error<T>(store: &InstanceStore, id: &str, r: Result<T>) -> Result<T> {
     if r.is_err()
         && let Ok(dir) = store.dir(id)
     {
@@ -117,30 +117,6 @@ pub fn detect_mmc(dir: &Path) -> Result<DetectedPack> {
     })
 }
 
-/// Папки с инстансами Prism и MultiMC на этом компьютере (для списка «Импорт из Prism»).
-pub fn find_prism_instances() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Some(d) = dirs::data_dir() {
-        roots.push(d.join("PrismLauncher/instances"));
-        roots.push(d.join("MultiMC/instances"));
-    }
-    if let Some(h) = dirs::home_dir() {
-        roots.push(h.join(".local/share/PrismLauncher/instances"));
-    }
-    let mut out = Vec::new();
-    for r in roots {
-        if let Ok(rd) = std::fs::read_dir(&r) {
-            out.extend(
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.join("mmc-pack.json").is_file()),
-            );
-        }
-    }
-    out.sort();
-    out
-}
-
 /// Импорт инстанса Prism/MultiMC: копия папки игры, настройки памяти и JVM.
 pub fn import_mmc(store: &InstanceStore, dir: &Path) -> Result<ImportResult> {
     let detected = detect_mmc(dir)?;
@@ -205,7 +181,7 @@ pub fn import_mmc(store: &InstanceStore, dir: &Path) -> Result<ImportResult> {
 }
 
 /// Все JAR в mods/ — в pack.lock как «импортировано» (слой «база»).
-fn mark_imported(instance_dir: &Path, game_dir: &Path) -> Result<()> {
+pub(crate) fn mark_imported(instance_dir: &Path, game_dir: &Path) -> Result<()> {
     let mut lock = PackLock::load(instance_dir)?;
     if let Ok(rd) = std::fs::read_dir(game_dir.join("mods")) {
         for e in rd.flatten() {
@@ -936,12 +912,17 @@ pub struct ExportedMod {
     pub title: String,
     pub version: String,
     pub project_id: Option<String>,
+    /// Страница мода на Modrinth или CurseForge, если источник известен.
+    pub url: Option<String>,
     pub path: String,
 }
 
-/// Итог экспорта: сколько модов ссылками на Modrinth и какие файлы вложены в архив.
+/// Итог экспорта: сколько модов ссылками (на Modrinth или CurseForge) и какие файлы
+/// вложены в архив.
 #[derive(Debug, Clone, Serialize)]
 pub struct ExportReport {
+    /// Куда ведут ссылки: «Modrinth» или «CurseForge».
+    pub linked_to: &'static str,
     pub linked: usize,
     pub bundled: Vec<String>,
     pub mods: Vec<ExportedMod>,
@@ -978,21 +959,13 @@ pub fn export_mrpack(
         deps.insert(loader_key.into(), v.into());
     }
     let mut report = ExportReport {
+        linked_to: "Modrinth",
         linked: 0,
         bundled: Vec::new(),
         mods: Vec::new(),
     };
     let mut files = Vec::new();
-    let mut names: Vec<String> = std::fs::read_dir(game_dir.join("mods"))
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".jar"))
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    for file in names {
+    for file in mod_jars(&game_dir) {
         let rel = format!("mods/{file}");
         let full = game_dir.join(&rel);
         let entry = lock.files.iter().find(|e| e.path == rel);
@@ -1004,6 +977,9 @@ pub fn export_mrpack(
                 .and_then(|e| e.version_number.clone())
                 .unwrap_or_default(),
             project_id: entry.and_then(|e| e.project_id.clone()),
+            url: entry
+                .and_then(|e| e.project_id.as_ref())
+                .map(|p| format!("https://modrinth.com/project/{p}")),
             path: rel.clone(),
         });
         match entry.and_then(|e| Some((e.project_id.as_ref()?, e.version_id.as_ref()?))) {
@@ -1037,7 +1013,22 @@ pub fn export_mrpack(
             .as_bytes(),
     )
     .at(out)?;
-    let mut extra: Vec<PathBuf> = report.bundled.iter().map(|r| game_dir.join(r)).collect();
+    write_overrides(&mut z, &game_dir, &report.bundled, out)?;
+    z.finish().map_err(zerr)?;
+    Ok(report)
+}
+
+/// Положить в `overrides/` архива вложенные моды и всю папку config/.
+fn write_overrides(
+    z: &mut zip::ZipWriter<std::fs::File>,
+    game_dir: &Path,
+    bundled: &[String],
+    out: &Path,
+) -> Result<()> {
+    use std::io::Write;
+    let opts = zip::write::SimpleFileOptions::default();
+    let zerr = |e: zip::result::ZipError| Error::parse("архив модпака", e);
+    let mut extra: Vec<PathBuf> = bundled.iter().map(|r| game_dir.join(r)).collect();
     let mut stack = vec![game_dir.join("config")];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -1050,7 +1041,7 @@ pub fn export_mrpack(
     }
     for p in extra {
         let rel = p
-            .strip_prefix(&game_dir)
+            .strip_prefix(game_dir)
             .unwrap_or(&p)
             .components()
             .map(|c| c.as_os_str().to_string_lossy())
@@ -1060,6 +1051,119 @@ pub fn export_mrpack(
             .map_err(zerr)?;
         z.write_all(&std::fs::read(&p).at(&p)?).at(out)?;
     }
+    Ok(())
+}
+
+/// Список модов сборки (mods/*.jar) по алфавиту.
+fn mod_jars(game_dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(game_dir.join("mods"))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".jar"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Сохранить сборку как zip для CurseForge: моды с CurseForge — ссылками в manifest.json
+/// (`projectID`/`fileID`), остальные моды и config/ — в overrides. Миры и options.txt не попадают.
+pub fn export_curseforge(
+    store: &InstanceStore,
+    id: &str,
+    out: &Path,
+    name: &str,
+    version: &str,
+) -> Result<ExportReport> {
+    use std::io::Write;
+    let inst = store.get(id)?;
+    let game_dir = store.game_dir(id)?;
+    let lock = PackLock::load(&store.dir(id)?)?;
+    let loader_key = match inst.loader {
+        LoaderKind::Fabric => "fabric",
+        LoaderKind::Quilt => "quilt",
+        LoaderKind::NeoForge => "neoforge",
+        LoaderKind::Forge => "forge",
+        LoaderKind::Vanilla => "",
+    };
+    let mut loaders = Vec::new();
+    if !loader_key.is_empty() {
+        let v = inst.loader_version.clone().ok_or_else(|| {
+            Error::invalid("Версия загрузчика ещё неизвестна, запустите сборку один раз")
+        })?;
+        loaders.push(serde_json::json!({ "id": format!("{loader_key}-{v}"), "primary": true }));
+    }
+    let mut report = ExportReport {
+        linked_to: "CurseForge",
+        linked: 0,
+        bundled: Vec::new(),
+        mods: Vec::new(),
+    };
+    let mut files = Vec::new();
+    for file in mod_jars(&game_dir) {
+        let rel = format!("mods/{file}");
+        let entry = lock.files.iter().find(|e| e.path == rel);
+        let cf = entry
+            .filter(|e| e.source == Source::CurseForge)
+            .and_then(|e| {
+                Some((
+                    e.project_id.as_deref()?.parse::<u64>().ok()?,
+                    e.version_id.as_deref()?.parse::<u64>().ok()?,
+                ))
+            });
+        report.mods.push(ExportedMod {
+            title: entry
+                .and_then(|e| e.title.clone())
+                .unwrap_or_else(|| file.clone()),
+            version: entry
+                .and_then(|e| e.version_number.clone())
+                .unwrap_or_default(),
+            // Отчёт ищет лицензии на Modrinth: ID CurseForge туда не передаём.
+            project_id: entry
+                .filter(|e| e.source == Source::Modrinth)
+                .and_then(|e| e.project_id.clone()),
+            url: match (cf, entry) {
+                (Some((p, _)), _) => Some(format!("https://www.curseforge.com/projects/{p}")),
+                (None, Some(e)) if e.source == Source::Modrinth => e
+                    .project_id
+                    .as_ref()
+                    .map(|p| format!("https://modrinth.com/project/{p}")),
+                _ => None,
+            },
+            path: rel.clone(),
+        });
+        match cf {
+            Some((project, file_id)) => {
+                files.push(serde_json::json!({ "projectID": project, "fileID": file_id, "required": true }));
+                report.linked += 1;
+            }
+            None => report.bundled.push(rel),
+        }
+    }
+    let manifest = serde_json::json!({
+        "minecraft": { "version": inst.game_version, "modLoaders": loaders },
+        "manifestType": "minecraftModpack",
+        "manifestVersion": 1,
+        "name": name,
+        "version": version,
+        "author": "",
+        "files": files,
+        "overrides": "overrides",
+    });
+    let f = std::fs::File::create(out).at(out)?;
+    let mut z = zip::ZipWriter::new(f);
+    let opts = zip::write::SimpleFileOptions::default();
+    let zerr = |e: zip::result::ZipError| Error::parse("архив модпака", e);
+    z.start_file("manifest.json", opts).map_err(zerr)?;
+    z.write_all(
+        serde_json::to_string_pretty(&manifest)
+            .unwrap_or_default()
+            .as_bytes(),
+    )
+    .at(out)?;
+    write_overrides(&mut z, &game_dir, &report.bundled, out)?;
     z.finish().map_err(zerr)?;
     Ok(report)
 }
@@ -1073,19 +1177,23 @@ pub fn modpack_report(
     licenses: &BTreeMap<String, String>,
 ) -> String {
     let mut md = format!(
-        "# Модпак «{name}» {version}\n\nМодов: {}. Ссылками на Modrinth: {}. Вложено в архив: {}.\n\n",
+        "# Модпак «{name}» {version}\n\nМодов: {}. Ссылками на {}: {}. Вложено в архив: {}.\n\n",
         r.mods.len(),
+        r.linked_to,
         r.linked,
         r.bundled.len()
     );
     md.push_str("| Мод | Версия | Источник | Лицензия |\n|---|---|---|---|\n");
     for m in &r.mods {
-        let (src, lic) = match &m.project_id {
-            Some(p) => (
-                format!("[Modrinth](https://modrinth.com/project/{p})"),
-                licenses.get(p).cloned().unwrap_or_else(|| "?".into()),
-            ),
-            None => ("неизвестен".to_string(), "проверьте".to_string()),
+        let src = match &m.url {
+            Some(u) if u.contains("curseforge.com") => format!("[CurseForge]({u})"),
+            Some(u) => format!("[Modrinth]({u})"),
+            None => "неизвестен".to_string(),
+        };
+        let lic = match (&m.project_id, &m.url) {
+            (Some(p), _) => licenses.get(p).cloned().unwrap_or_else(|| "?".into()),
+            (None, Some(_)) => "?".to_string(),
+            (None, None) => "проверьте".to_string(),
         };
         md.push_str(&format!(
             "| {} | {} | {src} | {lic} |\n",
@@ -1703,6 +1811,52 @@ mod tests {
             std::fs::read_to_string(dir.join("pack-base/config/x.toml")).unwrap(),
             "a = 10\nb = 2\n",
             "основа для следующего обновления, новая версия автора"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn export_curseforge_round_trip() {
+        let (store, id, root) = installed_pack("cfexport");
+        let dir = store.dir(&id).unwrap();
+        let mut lock = PackLock::load(&dir).unwrap();
+        lock.upsert(LockEntry {
+            path: "mods/a.jar".into(),
+            sha1: "a1".into(),
+            sha512: None,
+            source: Source::CurseForge,
+            project_id: Some("238222".into()),
+            version_id: Some("4712345".into()),
+            version_number: Some("1.2".into()),
+            title: Some("Мод А".into()),
+            layer: Layer::Base,
+            installed_at: 0,
+            pinned: false,
+        });
+        lock.save(&dir).unwrap();
+        let out = root.join("export.zip");
+        let r = export_curseforge(&store, &id, &out, "Мой модпак", "1.0").unwrap();
+        assert_eq!(r.linked, 1);
+        assert_eq!(r.bundled, ["mods/b.jar", "mods/mine.jar"]);
+        let names = zip_names(&out).unwrap();
+        assert!(
+            names.contains(&"overrides/config/x.toml".to_string())
+                && names.contains(&"overrides/mods/b.jar".to_string())
+                && !names.contains(&"overrides/mods/a.jar".to_string())
+        );
+        let m: serde_json::Value =
+            serde_json::from_str(&read_zip_entry(&out, "manifest.json").unwrap()).unwrap();
+        assert_eq!(m["minecraft"]["modLoaders"][0]["id"], "fabric-0.19.5");
+        assert_eq!(m["files"][0]["projectID"], 238222);
+        // Наш же импорт zip CurseForge понимает этот архив.
+        let back = import_curseforge(&store, &out).unwrap();
+        assert_eq!(back.instance.loader, LoaderKind::Fabric);
+        assert!(
+            store
+                .game_dir(&back.instance.id)
+                .unwrap()
+                .join("mods/b.jar")
+                .is_file()
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

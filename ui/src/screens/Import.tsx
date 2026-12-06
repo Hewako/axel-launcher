@@ -1,11 +1,23 @@
-// Импорт: инстансы Prism/MultiMC, .mrpack, zip CurseForge, папка официального лаунчера.
+// Импорт: сборки Prism/MultiMC, CurseForge App, ATLauncher, Technic и FTB App, .mrpack,
+// zip CurseForge, папка официального лаунчера.
 // Исходные файлы только читаются.
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
-import { api, errText, importer, sizeText, type ImportResult, type Instance, type LoaderKind, type PackPreview, type SearchHit } from "../api";
+import { api, errText, importer, sizeText, type ImportResult, type ImportSources, type Instance, type OtherLauncher, type LoaderKind, type PackPreview, type SearchHit } from "../api";
 import { Modal } from "../ui/Dialog";
 import { Icon } from "../ui/icons";
 import { t, tc } from "../i18n";
+
+/** Откуда сборка: подпись в списке «Нашли на этом компьютере». */
+function launcherLabel(l: OtherLauncher): string {
+  switch (l) {
+    case "prism": return t("Из Prism Launcher или MultiMC");
+    case "curseforge": return t("Из CurseForge App");
+    case "atlauncher": return t("Из ATLauncher");
+    case "technic": return t("Из Technic Launcher");
+    case "ftb": return t("Из FTB App");
+  }
+}
 
 export function ImportDialog({ onDone, dragging, dropped, pack }: {
   onDone: (i: Instance) => void;
@@ -16,7 +28,7 @@ export function ImportDialog({ onDone, dragging, dropped, pack }: {
   /** Файл или папку бросили в окно. */
   dropped: { path: string; n: number } | null;
 }) {
-  const [sources, setSources] = useState<{ prism: [string, string][]; official?: string } | null>(null);
+  const [sources, setSources] = useState<ImportSources | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -44,7 +56,7 @@ export function ImportDialog({ onDone, dragging, dropped, pack }: {
 
   useEffect(() => { if (pack) installPack(pack.hit); }, [pack?.n]);
 
-  useEffect(() => { importer.sources().then(setSources).catch(() => setSources({ prism: [] })); }, []);
+  useEffect(() => { importer.sources().then(setSources).catch(() => setSources({ found: [] })); }, []);
 
   const run = async (key: string, f: () => Promise<ImportResult>) => {
     setBusy(key);
@@ -74,7 +86,7 @@ export function ImportDialog({ onDone, dragging, dropped, pack }: {
         <b>{t("Перетащите модпак сюда")}</b>
         <div className="row" style={{ justifyContent: "center" }}>
           <button className="btn" disabled={busy !== ""} onClick={pickFile}>{busy === "file" ? t("Скачиваем моды модпака…") : t("Выбрать .mrpack или .zip CurseForge…")}</button>
-          <button className="btn" disabled={busy !== ""} onClick={pickFolder}>{t("Выбрать папку инстанса…")}</button>
+          <button className="btn" disabled={busy !== ""} onClick={pickFolder}>{t("Выбрать папку сборки…")}</button>
         </div>
       </div>
       {error && <div className="alert err"><span style={{ userSelect: "text" }}>{error}</span></div>}
@@ -92,14 +104,14 @@ export function ImportDialog({ onDone, dragging, dropped, pack }: {
       </section>
 
       {/* Блок показываем, только если что-то нашлось: пустой занимал полэкрана. */}
-      {sources && (sources.prism.length > 0 || sources.official) && (
+      {sources && (sources.found.length > 0 || sources.official) && (
       <section className="card panel" aria-label={t("Нашли на этом компьютере")}>
         <h2>{t("Нашли на этом компьютере")}</h2>
           <div className="rlist">
-            {sources.prism.map(([path, name]) => (
+            {sources.found.map(({ path, name, launcher }) => (
               <div className="rrow" key={path}>
                 <span className="foundico"><Icon name="folder" /></span>
-                <div className="grow"><b>{name}</b><div className="muted small">{t("Из Prism Launcher или MultiMC")}</div></div>
+                <div className="grow"><b>{name}</b><div className="muted small">{launcherLabel(launcher)}</div></div>
                 <button className="btn" disabled={busy !== ""} onClick={() => run(path, () => importer.path(path))}>{busy === path ? t("Импортируем…") : t("Импортировать")}</button>
               </div>
             ))}
