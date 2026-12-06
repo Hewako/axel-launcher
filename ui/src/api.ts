@@ -422,6 +422,8 @@ export const mods = {
   remove: (id: string, file: string) => invoke<SnapshotInfo>("mods_remove", { id, file }),
   pin: (id: string, file: string, pinned: boolean) => invoke<void>("mods_pin", { id, file, pinned }),
   cfChangelog: (modId: number, fileId: number) => invoke<string>("cf_changelog", { modId, fileId }),
+  optifineFind: (id: string, sinceMs: number) => invoke<string | null>("optifine_find", { id, sinceMs }),
+  optifineAdd: (id: string, path: string) => invoke<{ edition: string; needs_optifabric: boolean }>("optifine_add", { id, path }),
   addFiles: (id: string, paths: string[]) => invoke<{ file_name: string; title: string; known: boolean }[]>("mods_add_files", { id, paths }),
   search: (id: string, query: string, kind: ProjectKind, offset = 0, filters: CatalogFilters = {}, source: CatalogSource = "modrinth") =>
     invoke<{ hits: SearchHit[]; total_hits: number }>("catalog_search", { id, query, kind, offset, filters, source }),

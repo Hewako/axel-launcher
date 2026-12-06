@@ -33,6 +33,7 @@ pub mod mods;
 pub mod nbt;
 pub mod net;
 pub mod notes;
+pub mod optifine;
 pub mod options;
 pub mod paths;
 pub mod relocate;

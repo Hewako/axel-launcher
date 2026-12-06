@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert!(broken.is_empty());
         assert!(
-            s.create("x", "1.12.2", LoaderKind::Forge, None).is_err(),
+            s.create("x", "1.7.10", LoaderKind::Forge, None).is_err(),
             "старый Forge, нет"
         );
         std::fs::remove_dir_all(&root).unwrap();

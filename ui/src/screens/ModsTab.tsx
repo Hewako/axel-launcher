@@ -236,6 +236,52 @@ export function FindingCard({ f, files, onToggle, onSearch }: { f: Finding; file
 /** Название мода; если описания внутри файла нет — имя файла без «.jar» и «.disabled». */
 export const modTitle = (f: ModFile): string => f.mods[0]?.name ?? f.file_name.replace(/\.disabled$/i, "").replace(/\.jar$/i, "");
 
+/** OptiFine: скачать за игрока нельзя, поэтому ждём файл в «Загрузках» (или выбор с диска). */
+function OptiFineDialog({ inst, onClose, onAdded }: {
+  inst: Instance;
+  onClose: () => void;
+  onAdded: (r: { edition: string; needs_optifabric: boolean }) => void;
+}) {
+  const [since] = useState(() => Date.now());
+  const [found, setFound] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (found) return;
+    const timer = window.setInterval(() => {
+      mods.optifineFind(inst.id, since).then((p) => { if (p) setFound(p); }).catch(() => {});
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [found, inst.id, since]);
+  const add = async (path: string) => {
+    setBusy(true);
+    setError("");
+    try { onAdded(await mods.optifineAdd(inst.id, path)); } catch (e) { setError(errText(e)); setFound(null); } finally { setBusy(false); }
+  };
+  const pick = async () => {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "OptiFine", extensions: ["jar"] }] }).catch(() => null);
+    if (typeof path === "string") await add(path);
+  };
+  const name = found?.split(/[\\/]/).pop();
+  return (
+    <Modal title={t("Добавить OptiFine")} onClose={onClose}>
+      <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>
+        <li>{t("Откройте optifine.net и скачайте OptiFine для Minecraft {0}.", inst.game_version)}</li>
+        <li>{t("Axel' сам заметит файл в папке «Загрузки». Окно можно не закрывать.")}</li>
+      </ol>
+      {found
+        ? <div className="alert ok"><span>{t("Нашли {0}", name ?? "")}</span></div>
+        : <p className="muted small" role="status">{t("Ждём файл OptiFine_{0}_…jar в «Загрузках»…", inst.game_version)}</p>}
+      {error && <div className="alert err"><span style={{ userSelect: "text" }}>{error}</span></div>}
+      <div className="acts">
+        <button className="btn" onClick={() => api.openLink("https://optifine.net/downloads").catch((e) => setError(errText(e)))}>{t("Открыть optifine.net")}</button>
+        <button className="btn" disabled={busy} onClick={pick}>{t("Выбрать файл…")}</button>
+        <button className="btn pri" disabled={!found || busy} data-autofocus={found ? true : undefined} onClick={() => found && add(found)}>{busy ? t("Добавляем…") : t("Добавить в сборку")}</button>
+      </div>
+    </Modal>
+  );
+}
+
 export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }: {
   inst: Instance;
   /** Открыть экран «Каталог» для этого профиля. */
@@ -261,6 +307,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
   const [groups, setGroups] = useState<{ names: string[]; groups: Record<string, string> }>({ names: [], groups: {} });
   const [grouping, setGrouping] = useState(false);
   const [fpsBusy, setFpsBusy] = useState(false);
+  const [optifine, setOptifine] = useState(false);
   const [chip, setChip] = useState<"all" | "issues" | "updates" | "off">("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [openErr, setOpenErr] = useState<string | null>(null);
@@ -523,6 +570,11 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
             <button role="menuitem" disabled={grouping} onClick={() => { close(); autoGroups(); }}>
               {grouping ? t("Раскладываем…") : t("Разложить по наборам")}<small>{t("графика, интерфейс, оптимизация и другие")}</small>
             </button>
+            {(inst.loader === "forge" || inst.loader === "fabric" || inst.loader === "quilt") && (
+              <button role="menuitem" disabled={running} onClick={() => { close(); setOptifine(true); }}>
+                {t("Добавить OptiFine…")}<small>{t("скачайте файл на optifine.net, Axel' сам его найдёт")}</small>
+              </button>
+            )}
             <button role="menuitem" disabled={running} onClick={async () => {
               close();
               const chosen = await open({ multiple: true, directory: false, filters: [{ name: t("Моды"), extensions: ["jar"] }] }).catch(() => null);
@@ -553,6 +605,18 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
       )}
 
       <p className="muted small">{t("Состояние берётся из описаний внутри файлов модов. Точно скажет только запуск игры.")}</p>
+      {optifine && (
+        <OptiFineDialog inst={inst} onClose={() => setOptifine(false)} onAdded={async (r) => {
+          setOptifine(false);
+          load();
+          refreshUpdates();
+          if (!r.needs_optifabric) { await dialog.alert(t("OptiFine добавлен"), t("OptiFine {0} в папке mods. Перед добавлением создан снимок.", r.edition)); return; }
+          const ok = await dialog.confirm({ title: t("OptiFine добавлен"), body: t("С Fabric OptiFine работает только вместе с модом OptiFabric. Поставить OptiFabric из каталога Modrinth?"), confirm: t("Поставить OptiFabric") });
+          if (!ok) return;
+          try { setPlan({ title: "OptiFabric", plan: await mods.planInstall(inst.id, "optifabric"), reason: t("Перед установкой OptiFabric") }); }
+          catch (e) { await dialog.alert(t("OptiFabric не найден"), errText(e)); }
+        }} />
+      )}
       {plan && (
         <PlanDialog title={plan.title} plan={plan.plan} onClose={() => setPlan(null)} onApply={async (p) => { await mods.apply(inst.id, p, plan.reason); setPlan(null); setPicked(new Set()); load(); refreshUpdates(); }} />
       )}

@@ -1467,7 +1467,7 @@ mod tests {
         let src = root.join("forge");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("instance.cfg"), "name=Old Forge\n").unwrap();
-        std::fs::write(src.join("mmc-pack.json"), r#"{"components":[{"uid":"net.minecraft","version":"1.12.2"},{"uid":"net.minecraftforge","version":"14.23"}]}"#).unwrap();
+        std::fs::write(src.join("mmc-pack.json"), r#"{"components":[{"uid":"net.minecraft","version":"1.7.10"},{"uid":"net.minecraftforge","version":"10.13.4.1614"}]}"#).unwrap();
         assert!(import_mmc(&s, &src).is_err());
         assert!(s.list().unwrap().0.is_empty());
         std::fs::remove_dir_all(&root).unwrap();

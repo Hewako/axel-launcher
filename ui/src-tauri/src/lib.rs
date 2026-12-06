@@ -1145,7 +1145,7 @@ fn cancel_login(state: State<AppState>) {
 /// Можно ли открыть ссылку: только адреса входа Microsoft и сайты проекта. Префикс должен
 /// заканчиваться на границе адреса — `https://ely.by` не пропускает `https://ely.by.evil.com`.
 fn link_allowed(url: &str) -> bool {
-    const ALLOWED: [&str; 7] = [
+    const ALLOWED: [&str; 8] = [
         "https://www.microsoft.com/link",
         "https://microsoft.com/devicelogin",
         "https://www.microsoft.com/devicelogin",
@@ -1153,6 +1153,7 @@ fn link_allowed(url: &str) -> bool {
         "https://github.com/Hewako/axel-launcher",
         "https://www.curseforge.com/",
         "https://modrinth.com/",
+        "https://optifine.net/downloads",
     ];
     ALLOWED.iter().any(|a| {
         url.strip_prefix(a).is_some_and(|rest| {
@@ -1173,6 +1174,50 @@ fn open_link(app: tauri::AppHandle, url: String) -> CmdResult<()> {
 }
 
 // ---------- Моды, каталог, снимки, импорт ----------
+
+/// Свежий файл OptiFine для версии игры сборки в папке «Загрузки» (скачан после `since_ms`).
+#[tauri::command]
+fn optifine_find(state: State<AppState>, id: String, since_ms: u64) -> CmdResult<Option<String>> {
+    let inst = InstanceStore::new(state.data.clone())
+        .get(&id)
+        .map_err(err)?;
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(since_ms);
+    Ok(
+        axel_core::optifine::find_downloaded(&inst.game_version, since)
+            .map(|p| p.display().to_string()),
+    )
+}
+
+#[derive(Serialize)]
+struct OptiFineAdded {
+    edition: String,
+    /// Fabric и Quilt: OptiFine работает только вместе с модом OptiFabric.
+    needs_optifabric: bool,
+}
+
+/// Проверить файл OptiFine и положить его в mods/ (со снимком, как файлы с диска).
+#[tauri::command]
+async fn optifine_add(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<OptiFineAdded> {
+    if state.registry.is_running(&id) {
+        return Err("Сначала закройте игру в этой сборке".into());
+    }
+    let store = InstanceStore::new(state.data.clone());
+    let inst = store.get(&id).map_err(err)?;
+    let path = std::path::PathBuf::from(path);
+    let (file, needs_optifabric) =
+        axel_core::optifine::check(&path, &inst.game_version, inst.loader).map_err(err)?;
+    axel_core::mods::manage::add_files(&store, &id, &[path])
+        .await
+        .map_err(err)?;
+    Ok(OptiFineAdded {
+        edition: file.edition,
+        needs_optifabric,
+    })
+}
 
 #[derive(Serialize)]
 struct ModsView {
@@ -3282,6 +3327,8 @@ pub fn run() {
             mods_remove,
             mods_pin,
             mods_add_files,
+            optifine_find,
+            optifine_add,
             cf_changelog,
             catalog_search,
             catalog_installed,

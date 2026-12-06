@@ -75,7 +75,7 @@ enum Command {
     },
     /// Итоговая команда запуска профиля (без токена и без запуска)
     Preview { id: String },
-    /// Импорт: папка Prism/MultiMC, .mrpack или zip CurseForge
+    /// Импорт: папка сборки другого лаунчера, .mrpack или zip CurseForge
     Import { path: PathBuf },
     /// Моды профиля и проверка Mod Doctor
     Mods {
@@ -354,7 +354,7 @@ async fn main() -> Result<()> {
         Command::Import { path } => {
             let store = InstanceStore::new(data.clone());
             let r = if path.is_dir() {
-                axel_core::import::import_mmc(&store, &path)?
+                axel_core::launchers::import(&store, &path)?
             } else if path.extension().is_some_and(|e| e == "mrpack") {
                 axel_core::import::import_mrpack(&store, &path, &[], &Cancel::new()).await?
             } else {

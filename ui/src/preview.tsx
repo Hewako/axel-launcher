@@ -137,6 +137,8 @@ mockIPC((cmd, args) => {
       };
     }
     case "java_update_check": return [];
+    case "optifine_find": return "/Users/player/Downloads/OptiFine_26.3_HD_U_J7.jar";
+    case "optifine_add": return { edition: "HD U J7", needs_optifabric: true };
     case "traffic_saving": return params.has("metered");
     case "migrate_plan": return { game_version: a.gameVersion, loader_version: "0.19.5",
       updates: { changes: [{ kind: "update", title: "Sodium", old_version: "0.6.13", new_version: "0.8.14", reason: "версия для новой игры", size: 1 }, { kind: "update", title: "Lithium", old_version: "0.15.1", new_version: "0.18.0", reason: "версия для новой игры", size: 1 }], notes: ["Выключенные моды перенесутся как есть, выключенными: 1"] },

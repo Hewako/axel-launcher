@@ -1,7 +1,7 @@
 //! Загрузчики модов. Каждый — отдельный адаптер со своей схемой установки, без «универсальной
 //! магии». Fabric и Quilt описывают установку профилем JSON поверх ванили (без запуска
 //! установщика). NeoForge и Forge — профиль из установщика плюс процессоры (см. `neoforge`);
-//! Forge — для Minecraft 1.17 и новее (`forge::supported_game`).
+//! Forge — для Minecraft 1.12.2, 1.13.2 и 1.14 и новее (`forge::supported_game`).
 
 pub mod forge;
 pub mod neoforge;
@@ -122,6 +122,11 @@ pub async fn resolve_version(
     if kind == LoaderKind::Vanilla {
         return Ok(None);
     }
+    // Старая сборка Forge 1.12.2 из модпака или другого лаунчера — на совместимую новую.
+    let upgraded = (kind == LoaderKind::Forge)
+        .then(|| requested.map(|v| forge::installable_version(game, v)))
+        .flatten();
+    let requested = upgraded.as_deref().or(requested);
     let list = versions(kind, game).await?;
     if list.is_empty() {
         return Err(Error::invalid(format!(

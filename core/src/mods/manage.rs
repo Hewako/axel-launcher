@@ -468,7 +468,13 @@ pub async fn add_files(
             .unwrap_or_default();
         super::jar_file_name(&name)
             .map_err(|_| Error::invalid(format!("{name}: можно добавлять только .jar")))?;
-        let metas = super::meta::read_jar(p)?;
+        let mut metas = super::meta::read_jar(p)?;
+        // У OptiFine нет метаданных загрузчика: узнаём его по имени и содержимому.
+        if metas.is_empty()
+            && let Some(m) = crate::optifine::meta(p)
+        {
+            metas.push(m);
+        }
         if metas.is_empty() {
             return Err(Error::invalid(format!(
                 "{name} не мод: в файле нет метаданных Fabric, Quilt, Forge или NeoForge"
