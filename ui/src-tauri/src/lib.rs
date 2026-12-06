@@ -27,6 +27,8 @@ struct AppState {
     friends: Arc<Mutex<Option<Arc<axel_core::friends::Node>>>>,
     /// Миры, которыми сейчас делятся по коду (1.1.2): ключ — `<сборка>/<папка мира>`.
     world_shares: Mutex<std::collections::HashMap<String, axel_core::worldshare::Sharing>>,
+    /// Модели и атлас для карты мира: одна сборка за раз (ключ — id сборки).
+    map_assets: Mutex<Option<(String, std::sync::Arc<axel_core::map::Assets>)>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -1515,6 +1517,138 @@ async fn backup_copy_resolve(state: State<'_, AppState>, copy: bool) -> CmdResul
         .map_err(|e| e.to_string())
 }
 
+/// Что есть на карте мира: измерения с регионами, метки, размер атласа.
+#[derive(Serialize)]
+struct MapInfo {
+    dims: Vec<axel_core::map::Dimension>,
+    markers: Vec<axel_core::map::Marker>,
+    atlas: (u32, u32),
+}
+
+/// Папка мира сборки и папка кеша его карты.
+fn map_paths(
+    data: &axel_core::paths::DataDir,
+    id: &str,
+    world: &str,
+) -> CmdResult<(std::path::PathBuf, std::path::PathBuf)> {
+    if !axel_core::paths::is_plain_file_name(world) {
+        return Err("Недопустимое имя мира".into());
+    }
+    let store = InstanceStore::new(data.clone());
+    let game = store.game_dir(id).map_err(err)?;
+    Ok((
+        game.join("saves").join(world),
+        data.cache().join("maps").join(id).join(world),
+    ))
+}
+
+/// Модели и текстуры сборки (читаются один раз и держатся в памяти, пока открыта её карта).
+fn map_assets(state: &AppState, id: &str) -> CmdResult<std::sync::Arc<axel_core::map::Assets>> {
+    if let Some((k, a)) = state.map_assets.lock().expect("карта").as_ref()
+        && k == id
+    {
+        return Ok(a.clone());
+    }
+    let store = InstanceStore::new(state.data.clone());
+    let inst = store.get(id).map_err(err)?;
+    let game = store.game_dir(id).map_err(err)?;
+    let jars = axel_core::map::jars(&state.data, &inst.game_version, &game);
+    let a = std::sync::Arc::new(
+        axel_core::map::Assets::load(&jars)
+            .map_err(|_| "Нет файлов игры для карты: запустите сборку хотя бы раз".to_string())?,
+    );
+    *state.map_assets.lock().expect("карта") = Some((id.to_string(), a.clone()));
+    Ok(a)
+}
+
+#[tauri::command]
+async fn map_open(app: tauri::AppHandle, id: String, world: String) -> CmdResult<MapInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (dir, _) = map_paths(&state.data, &id, &world)?;
+        let a = map_assets(&state, &id)?;
+        Ok(MapInfo {
+            dims: axel_core::map::dimensions(&dir),
+            markers: axel_core::map::markers(&dir),
+            atlas: a.atlas_size(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn map_atlas(app: tauri::AppHandle, id: String) -> CmdResult<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = map_assets(&app.state::<AppState>(), &id)?;
+        Ok(tauri::ipc::Response::new(a.atlas_png().to_vec()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Дальняя карта региона (высоты и цвета столбцов).
+#[tauri::command]
+async fn map_columns(
+    app: tauri::AppHandle,
+    id: String,
+    world: String,
+    dim: String,
+    x: i32,
+    z: i32,
+) -> CmdResult<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (dir, cache) = map_paths(&state.data, &id, &world)?;
+        let a = map_assets(&state, &id)?;
+        let b = axel_core::map::columns(&a, &dir, &dim, x, z, &cache).map_err(err)?;
+        Ok(tauri::ipc::Response::new(b))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Ближняя сетка плитки 32×32 блоков.
+#[tauri::command]
+async fn map_hires(
+    app: tauri::AppHandle,
+    id: String,
+    world: String,
+    dim: String,
+    x: i32,
+    z: i32,
+) -> CmdResult<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (dir, cache) = map_paths(&state.data, &id, &world)?;
+        let a = map_assets(&state, &id)?;
+        let b = axel_core::map::hires(&a, &dir, &dim, x, z, &cache).map_err(err)?;
+        Ok(tauri::ipc::Response::new(b))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Заметка к миру и свои точки на карте.
+#[tauri::command]
+fn world_notes(
+    state: State<AppState>,
+    id: String,
+    world: String,
+) -> CmdResult<axel_core::notes::WorldNotes> {
+    axel_core::notes::load(&state.data, &id, &world).map_err(err)
+}
+
+#[tauri::command]
+fn world_notes_save(
+    state: State<AppState>,
+    id: String,
+    world: String,
+    notes: axel_core::notes::WorldNotes,
+) -> CmdResult<axel_core::notes::WorldNotes> {
+    axel_core::notes::save(&state.data, &id, &world, notes).map_err(err)
+}
+
 /// Мир, которым делятся по коду.
 #[derive(Serialize)]
 struct SharedWorld {
@@ -3000,6 +3134,7 @@ pub fn run() {
                 history_pending: Arc::default(),
                 friends: Arc::default(),
                 world_shares: Mutex::default(),
+                map_assets: Mutex::default(),
             });
             start_friends(app.handle());
             Ok(())
@@ -3094,6 +3229,12 @@ pub fn run() {
             world_backup,
             backup_copy_pending,
             backup_copy_resolve,
+            map_open,
+            map_atlas,
+            map_columns,
+            map_hires,
+            world_notes,
+            world_notes_save,
             world_restore,
             world_share_start,
             world_share_stop,

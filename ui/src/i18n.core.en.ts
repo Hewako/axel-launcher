@@ -580,4 +580,9 @@ export const CORE_EN: Record<string, string> = {
   "архив мира": "world archive",
   "Архив мира повреждён": "The world archive is damaged",
   "В архиве нет мира": "There is no world in the archive",
+  "В файлах игры нет моделей блоков": "The game files have no block models",
+  "атлас текстур": "texture atlas",
+  "В мире нет такого измерения": "The world has no such dimension",
+  "заметки": "notes",
+  "Нет файлов игры для карты: запустите сборку хотя бы раз": "No game files for the map: launch the build at least once",
 };

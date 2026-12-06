@@ -4,6 +4,7 @@ import { HistoryMap } from "../ui/HistoryMap";
 import { pressable } from "../ui/common";
 import { errText, relTime, sizeText, snapshots, worldShare, type SharedWorld, type Instance, type JournalEntry, type SnapshotDiff, type SnapshotInfo, type WorldBackup, type WorldInfo, type ForeignWorld } from "../api";
 import { askCopyDir } from "../ui/BackupCopy";
+import { WorldMap } from "../ui/WorldMap";
 import { useDialog } from "../ui/Dialog";
 import { ReceiveWorld, SharedCode } from "../ui/WorldShare";
 import { Icon } from "../ui/icons";
@@ -83,6 +84,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
   const [worlds, setWorlds] = useState<WorldInfo[]>([]);
   const [foreign, setForeign] = useState<ForeignWorld[]>([]);
   const [open, setOpen] = useState("");
+  const [mapOf, setMapOf] = useState("");
   const [busy, setBusy] = useState("");
   const [shares, setShares] = useState<SharedWorld[]>([]);
   const [receiving, setReceiving] = useState(false);
@@ -249,6 +251,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
                     </div>
                   </div>
                   <div className="acts">
+                    <button className="btn" aria-expanded={mapOf === w.folder} onClick={() => setMapOf(mapOf === w.folder ? "" : w.folder)}>{t("Карта")}</button>
                     {w.backups.length > 0 && (
                       <button className="btn link small" aria-expanded={open === w.folder} onClick={() => setOpen(open === w.folder ? "" : w.folder)}>
                         {t("Бэкапы (")}{w.backups.length})
@@ -269,6 +272,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
                 {shares.filter((s) => s.folder === w.folder).map((s) => (
                   <SharedCode key={s.code} s={s} onStop={() => { worldShare.stop(inst.id, w.folder).finally(load); }} />
                 ))}
+                {mapOf === w.folder && <WorldMap instId={inst.id} world={w.folder} worldName={w.name} onClose={() => setMapOf("")} />}
                 {open === w.folder && w.backups.map((b) => (
                   <div className="world sub" key={b.file}>
                     <div className="grow"><b>{when(b.created_at)}</b><div className="muted small">{sizeText(b.size)} · {relTime(b.created_at)}</div></div>

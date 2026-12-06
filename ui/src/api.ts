@@ -420,6 +420,22 @@ export const mods = {
   apply: (id: string, plan: Plan, reason: string) => invoke<SnapshotInfo>("mods_apply", { id, plan, reason }),
 };
 
+export interface MapDimension { id: string; regions: [number, number][] }
+export interface MapMarker { kind: "player" | "spawn" | "death"; dim: string; x: number; y: number; z: number }
+export interface MapInfo { dims: MapDimension[]; markers: MapMarker[]; atlas: [number, number] }
+
+/** Карта мира: сетки приходят двоичными данными. */
+export const worldMap = {
+  open: (id: string, world: string) => invoke<MapInfo>("map_open", { id, world }),
+  atlas: (id: string) => invoke<ArrayBuffer>("map_atlas", { id }),
+  columns: (id: string, world: string, dim: string, x: number, z: number) => invoke<ArrayBuffer>("map_columns", { id, world, dim, x, z }),
+  hires: (id: string, world: string, dim: string, x: number, z: number) => invoke<ArrayBuffer>("map_hires", { id, world, dim, x, z }),
+  notes: (id: string, world: string) => invoke<WorldNotes>("world_notes", { id, world }),
+  saveNotes: (id: string, world: string, notes: WorldNotes) => invoke<WorldNotes>("world_notes_save", { id, world, notes }),
+};
+export interface MapPoint { name: string; dim: string; x: number; y: number; z: number; color: string }
+export interface WorldNotes { text: string; points: MapPoint[] }
+
 export const snapshots = {
   list: (id: string) => invoke<SnapshotInfo[]>("snapshots_list", { id }),
   create: (id: string, reason: string) => invoke<SnapshotInfo>("snapshot_create", { id, reason }),

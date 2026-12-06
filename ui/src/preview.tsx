@@ -35,6 +35,9 @@ const withAccount = params.get("account") !== "none";
 
 // Миры, которыми «делятся» в предпросмотре.
 let shared: { id: unknown; folder: unknown; code: string; offer: object }[] = [];
+const FIX = "/node_modules/axel-map-fixture";
+let notes = { text: "Дом у реки, шахта на севере.", points: [{ name: "Шахта", dim: "minecraft:overworld", x: 60, y: 70, z: -40, color: "#f2bd4e" }] };
+
 mockIPC((cmd, args) => {
   const a = args as Record<string, unknown>;
   switch (cmd) {
@@ -99,6 +102,13 @@ mockIPC((cmd, args) => {
     case "friends_accept": case "friends_decline": case "friends_remove": case "friends_invite": return null;
     case "world_shares": return shared;
     case "backup_copy_pending": return false;
+    case "world_notes": return notes;
+    case "world_notes_save": notes = a.notes as typeof notes; return notes;
+    // Карта: настоящие сетки, если их выгрузил тест ядра dump_for_preview, иначе пусто.
+    case "map_open": return fetch(`${FIX}/info.json`).then((r) => r.json()).catch(() => ({ dims: [], markers: [], atlas: [16, 16] }));
+    case "map_atlas": return fetch(`${FIX}/atlas.png`).then((r) => r.arrayBuffer());
+    case "map_columns": return fetch(`${FIX}/c.${String(a.dim).replace(":", "_")}.${a.x}.${a.z}.bin`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error("нет")));
+    case "map_hires": return fetch(`${FIX}/h.${String(a.dim).replace(":", "_")}.${a.x}.${a.z}.bin`).then((r) => r.ok ? r.arrayBuffer() : new Uint32Array([0x31485841, 0, 0]).buffer);
     case "backup_copy_resolve": return null;
     case "world_share_start": { const s = { id: a.id, folder: a.folder, code: "K7M2QX4WBN8T", offer: { folder: a.folder, name: "Новый мир", version_name: "1.21.1", size: 48_000_000, sha256: "a".repeat(64) } }; shared = [...shared, s]; return s; }
     case "world_share_stop": shared = shared.filter((s) => s.folder !== a.folder); return null;
@@ -209,6 +219,11 @@ mockIPC((cmd, args) => {
       { at: now - 86400 * 2, mods: 43, changes: [{ kind: "updated", folder: "mods", title: "Sodium", from: "0.8.12", to: "0.8.14" }, { kind: "disabled", title: "Indium" }] },
       { at: now - 3600, mods: 44, changes: [{ kind: "added", folder: "mods", title: "Distant Horizons", version: "2.3.4" }, { kind: "added", folder: "shaderpacks", title: "BSL" }, { kind: "removed", folder: "resourcepacks", title: "Old Pack" }, { kind: "settings" }] },
     ];
+    case "history_compare": return [{ kind: "added", folder: "mods", title: "Iris Shaders", version: "1.10.8" }, { kind: "updated", folder: "mods", title: "Sodium", from: "0.8.12", to: "0.8.14" }];
+    case "history_world_backups": return [{ world: "New World", file: "/backups/New World-1764100000.zip", size: 20_000_000, created_at: now - 86400 * 2 }];
+    case "history_restore_worlds": return ["New World"];
+    case "instance_stats": return { secs: 3600 * 41 + 1200, sessions: 37, crashes: 3, first_at: now - 86400 * 30, last_at: now - 3600, worlds: [["База у реки", 3600 * 30], ["Новый мир", 3600 * 11]] };
+    case "stats_all": return [{ id: "tech", name: "Технология+", stats: { secs: 3600 * 41, sessions: 37, crashes: 3, worlds: [["База у реки", 3600 * 30]] } }];
     case "trash_list": return [{ key: "survival-1764100000", id: "survival", name: "Выживание с друзьями", game_version: "1.20.1", loader: "forge", deleted_at: now - 86400 * 3, size: 312_000_000 }];
     case "worlds_foreign": return [
       { owner_id: "old", owner_name: null, owner_loader: null, older: false, world: { folder: "Island", name: "Остров", version_name: "26.3", data_version: 5023, game_mode: "выживание", hardcore: false, last_played: now - 86400 * 20, size: 54_000_000, backups: [] } },
