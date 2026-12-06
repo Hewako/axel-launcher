@@ -73,6 +73,8 @@ pub struct LaunchOptions {
     pub full_verify: bool,
     /// «Безопасный запуск»: моды на время игры откладываются, постоянная конфигурация не меняется.
     pub safe_mode: bool,
+    /// Игрок разрешил большую загрузку через мобильный интернет.
+    pub allow_metered: bool,
 }
 
 const SAFE_MODE_DIR: &str = "mods.axel-safe-mode";
@@ -469,12 +471,14 @@ async fn resolve_loader_version(inst: &Instance) -> Result<Option<String>> {
 
 /// Скачать и проверить всё, что нужно для запуска: версию, библиотеки, ресурсы, Java и
 /// процессоры NeoForge. Без входа и без игры — общая часть запуска и [`install`].
+#[allow(clippy::too_many_arguments)]
 async fn prepare_files(
     data: &DataDir,
     inst: &Instance,
     game_dir: &std::path::Path,
     java_path: Option<&PathBuf>,
     full_verify: bool,
+    ask_above: Option<u64>,
     cancel: &Cancel,
     emit: &LaunchEventFn,
 ) -> Result<(crate::install::Installed, Choice)> {
@@ -513,6 +517,7 @@ async fn prepare_files(
         },
         cancel: cancel.clone(),
         on_event: Some(on_event.clone()),
+        ask_above,
     };
     let installed = installer
         .install(version, &inst.game_version, game_dir)
@@ -580,6 +585,7 @@ pub async fn install(
         &game_dir,
         resolved.java_path.value.as_ref(),
         full_verify,
+        None, // «Скачать» нажали сами — спрашивать про трафик не нужно
         cancel,
         emit,
     )
@@ -697,12 +703,19 @@ async fn run(
         }
     }
     let resolved = settings::resolve(&inst.settings, &inst.pack_settings, &global.launch);
+    // Мобильный интернет: большую загрузку — только с разрешения игрока.
+    let mode = global.traffic_saver;
+    let saving = !options.allow_metered
+        && tokio::task::spawn_blocking(move || crate::metered::saving(mode))
+            .await
+            .unwrap_or(false);
     let (installed, java) = prepare_files(
         data,
         inst,
         &game_dir,
         resolved.java_path.value.as_ref(),
         options.full_verify,
+        saving.then_some(crate::metered::ASK_ABOVE),
         cancel,
         emit,
     )
@@ -991,6 +1004,7 @@ pub async fn preview(
         verify: Verify::Quick,
         cancel: Cancel::new(),
         on_event: None,
+        ask_above: None,
     };
     let plan = installer.plan(&version, &inst.game_version)?;
     let natives_dir = installer.natives_dir_for(&version.id, &plan.native_jars)?;

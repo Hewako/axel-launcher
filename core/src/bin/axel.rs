@@ -333,6 +333,8 @@ async fn main() -> Result<()> {
                     quick_play,
                     full_verify: verify,
                     safe_mode: safe,
+                    // В командной строке игрок запускает сам и видит загрузку.
+                    allow_metered: true,
                 },
                 emit,
             )

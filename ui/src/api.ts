@@ -171,7 +171,7 @@ export type SharedPart = "controls" | "sound" | "language" | "resourcepacks";
 export interface GlobalSettings {
   launch: LaunchOverrides; theme: string; streamer_mode: boolean; default_account?: string;
   language: string; accent?: string; ui_scale: number; compact: boolean; font: string; first_run_done: boolean;
-  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; update_java: boolean; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
+  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; update_java: boolean; traffic_saver: TrafficSaver; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
 }
 export interface WorldBackup { world: string; file: string; size: number; created_at: number }
 /** Строка различия: что, в первом профиле, во втором. */
@@ -230,6 +230,9 @@ export type LaunchEvent =
   | { type: "exited"; info: ExitInfo };
 
 export const accountKey = (a: AccountRef) => `${a.provider}:${a.uuid}`;
+
+export type TrafficSaver = "off" | "auto" | "on";
+const lastLaunch = new Map<string, { quickPlay?: QuickPlay; fullVerify: boolean; safeMode: boolean }>();
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -297,8 +300,17 @@ export const api = {
     invoke<{ versions: VersionEntry[]; latest_release: string; offline: boolean }>("list_versions", { snapshots, old }),
   versionInfo: (id: string) => invoke<{ java_major: number; java_reason: string }>("version_info", { id }),
   loaderVersions: (loader: LoaderKind, gameVersion: string) => invoke<LoaderVersion[]>("loader_versions", { loader, gameVersion }),
-  launch: (id: string, quickPlay?: QuickPlay, fullVerify = false, safeMode = false) =>
-    invoke<void>("launch_instance", { id, quickPlay: quickPlay ?? null, fullVerify, safeMode }),
+  launch: (id: string, quickPlay?: QuickPlay, fullVerify = false, safeMode = false, allowMetered = false) => {
+    lastLaunch.set(id, { quickPlay, fullVerify, safeMode });
+    return invoke<void>("launch_instance", { id, quickPlay: quickPlay ?? null, fullVerify, safeMode, allowMetered });
+  },
+  /** Повторить последний запуск сборки, разрешив загрузку через мобильный интернет. */
+  launchAllowingMetered: (id: string) => {
+    const l = lastLaunch.get(id) ?? { fullVerify: false, safeMode: false };
+    return api.launch(id, l.quickPlay, l.fullVerify, l.safeMode, true);
+  },
+  /** Экономит ли Axel' трафик прямо сейчас: мобильный интернет или режим «Всегда». */
+  trafficSaving: () => invoke<boolean>("traffic_saving"),
   stop: (id: string) => invoke<boolean>("stop_instance", { id }),
   compareProfiles: (a: string, b: string) => invoke<ProfileDiff>("profiles_compare", { a, b }),
   previewCommand: (id: string) => invoke<string>("preview_command", { id }),

@@ -30,9 +30,13 @@ export const launchHooks: {
   started?: (id: string, downloaded: boolean) => void;
   exited?: (id: string, crashed: boolean, title?: string) => void;
   failed?: (id: string, error: string) => void;
+  /** Запуск остановился перед большой загрузкой на мобильном интернете. */
+  metered?: (id: string, error: string) => void;
 } = {};
 
 const MAX_LOG_LINES = 5000;
+/** Начало ошибки ядра, после которой можно спросить «Скачать всё равно?» (metered::ASK_PREFIX). */
+export const METERED_PREFIX = "Мобильный интернет: нужно скачать ";
 type Listener = () => void;
 
 class LaunchStore {
@@ -92,7 +96,9 @@ class LaunchStore {
       schedule();
     });
     await listen<{ id: string; error?: string }>("launch-finished", ({ payload }) => {
-      if (payload.error) {
+      if (payload.error?.startsWith(METERED_PREFIX) && launchHooks.metered) {
+        launchHooks.metered(payload.id, payload.error);
+      } else if (payload.error) {
         pushNote({ kind: "err", title: src("Запуск не удался"), body: payload.error, profile: payload.id });
         launchHooks.failed?.(payload.id, payload.error);
       }

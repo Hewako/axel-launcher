@@ -276,6 +276,14 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
             <option value={10240}>{t("до 10 МБ/с")}</option>
           </select>
         </Row>
+        <Row label={t("Экономия трафика")} hint={t("на мобильном интернете Axel' не проверяет обновления сам и спрашивает перед загрузкой больше 50 МБ")} reset={reset("traffic_saver")}>
+          <div className="seg" role="radiogroup" aria-label={t("Экономия трафика")}>
+            {([["off", t("Выкл")], ["auto", t("На мобильном")], ["on", t("Всегда")]] as const).map(([v, l]) => (
+              <button key={v} role="radio" aria-checked={s.traffic_saver === v} className={s.traffic_saver === v ? "on" : ""}
+                onClick={() => setS({ ...s, traffic_saver: v })}>{l}</button>
+            ))}
+          </div>
+        </Row>
         <Row label={t("Удалённые сборки в корзине")} hint={t("потом папка удаляется, рецепт остаётся в истории")} reset={reset("trash_days")}>
           <select className="field" value={s.trash_days} onChange={(e) => setS({ ...s, trash_days: Number(e.target.value) })}>
             {[[1, t("24 часа")], [3, t("3 дня")], [7, t("7 дней")], [14, t("14 дней")], [30, t("30 дней")], [60, t("60 дней")]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}

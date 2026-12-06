@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, type Instance } from "../api";
-import { src, t } from "../i18n";
+import { src, t, tc } from "../i18n";
 import { launchHooks, launches } from "../launches";
 import { notifyPrefs, pushNote, systemNotify, takeJump, type JumpTarget } from "../notify";
 import { Modal } from "./Dialog";
@@ -17,6 +17,7 @@ const windowDo = (action: "minimize" | "hide" | "show") => invoke("main_window",
 /** Подключить окно к событиям запуска. `onJump` — открыть экран по уведомлению. */
 export function useGameWindow(instances: Instance[], onJump: (t: JumpTarget) => void) {
   const [ask, setAsk] = useState(false);
+  const [metered, setMetered] = useState<{ id: string; error: string } | null>(null);
   const hidden = useRef(false);
   const list = useRef(instances);
   list.current = instances;
@@ -39,6 +40,10 @@ export function useGameWindow(instances: Instance[], onJump: (t: JumpTarget) => 
       setAsk(false);
       if (hidden.current) { hidden.current = false; windowDo("show"); }
       if (crashed) systemNotify(t("Игра упала: {0}", name(id)), title ?? t("Откройте «Логи», там разбор краша."), { screen: "logs" });
+    };
+    launchHooks.metered = (id, error) => {
+      if (hidden.current) { hidden.current = false; windowDo("show"); }
+      setMetered({ id, error });
     };
     launchHooks.failed = (id, error) => {
       if (hidden.current) { hidden.current = false; windowDo("show"); }
@@ -75,7 +80,22 @@ export function useGameWindow(instances: Instance[], onJump: (t: JumpTarget) => 
     }
     apply(a);
   }} /> : null;
-  return dialog;
+  const meteredDialog = metered ? (
+    <Modal title={t("Скачать через мобильный интернет?")} onClose={() => setMetered(null)}>
+      <p style={{ marginTop: 0 }}>{tc(metered.error)}</p>
+      <p className="muted small">{t("Сборка: {0}. Экономию трафика можно выключить в «Настройках → Данные и сеть».", name(metered.id))}</p>
+      <div className="acts">
+        <button className="btn" data-autofocus onClick={() => setMetered(null)}>{t("Подождать Wi-Fi")}</button>
+        <button className="btn pri" onClick={() => {
+          const id = metered.id;
+          setMetered(null);
+          launches.begin(id);
+          api.launchAllowingMetered(id).catch((e) => pushNote({ kind: "err", title: src("Запуск не удался"), body: errText(e), profile: id }));
+        }}>{t("Скачать всё равно")}</button>
+      </div>
+    </Modal>
+  ) : null;
+  return <>{dialog}{meteredDialog}</>;
 }
 
 /** Первый запуск игры: что делать с окном лаунчера. */

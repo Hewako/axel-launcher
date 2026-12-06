@@ -633,6 +633,17 @@ fn clone_instance(
     .map_err(err)
 }
 
+/// Экономит ли Axel' трафик прямо сейчас (мобильный интернет или режим «Всегда»).
+#[tauri::command]
+async fn traffic_saving(state: State<'_, AppState>) -> CmdResult<bool> {
+    let mode = GlobalSettings::load(&state.data)
+        .map(|g| g.traffic_saver)
+        .unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || axel_core::metered::saving(mode))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Тихое обновление скачанной Java: не чаще раза в неделю и только когда игра не запущена.
 #[tauri::command]
 async fn java_update_check(
@@ -846,6 +857,7 @@ fn launch_instance(
     quick_play: Option<QuickPlay>,
     full_verify: bool,
     safe_mode: Option<bool>,
+    allow_metered: Option<bool>,
 ) -> CmdResult<()> {
     if state.registry.is_running(&id) {
         return Err(format!("Сборка «{id}» уже запускается или запущена"));
@@ -894,6 +906,7 @@ fn launch_instance(
                 quick_play,
                 full_verify,
                 safe_mode: safe_mode.unwrap_or(false),
+                allow_metered: allow_metered.unwrap_or(false),
             },
             emit,
         )
@@ -3315,6 +3328,7 @@ pub fn run() {
             clone_instance,
             migrate_plan,
             java_update_check,
+            traffic_saving,
             migrate_apply,
             disk_usage,
             copy_between,

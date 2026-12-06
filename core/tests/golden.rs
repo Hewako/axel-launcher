@@ -54,6 +54,7 @@ fn installed(version: VersionJson, game_version: &str, env: &Environment) -> Ins
         verify: Verify::Quick,
         cancel: Cancel::new(),
         on_event: None,
+        ask_above: None,
     };
     let plan = installer.plan(&version, game_version).unwrap();
     Installed {

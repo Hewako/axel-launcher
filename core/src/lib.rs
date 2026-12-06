@@ -27,6 +27,7 @@ pub mod loader;
 pub mod logmask;
 pub mod map;
 pub mod metadata;
+pub mod metered;
 pub mod mods;
 pub mod nbt;
 pub mod net;

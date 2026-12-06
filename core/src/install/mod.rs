@@ -166,6 +166,9 @@ pub struct Installer<'a> {
     pub verify: Verify,
     pub cancel: Cancel,
     pub on_event: Option<EventFn>,
+    /// Экономия трафика: если не хватает файлов больше чем на столько байт — не качать, а
+    /// вернуть ошибку-вопрос (`metered::ask_error`).
+    pub ask_above: Option<u64>,
 }
 
 impl Installer<'_> {
@@ -304,6 +307,36 @@ impl Installer<'_> {
         let mut unverified = Vec::new();
 
         fill_maven_hashes(&mut tasks).await;
+        if let Some(limit) = self.ask_above {
+            // Индекс ассетов маленький: берём его первым, чтобы знать, сколько качать всего.
+            if let Some(i) = tasks.iter().position(|t| t.dest == index_path) {
+                let index_task = tasks.remove(i);
+                download::download_all(vec![index_task], 1, self.verify, None, &self.cancel)
+                    .await?;
+            }
+            let index_text = std::fs::read_to_string(&index_path).at(&index_path)?;
+            let index: AssetIndex =
+                serde_json::from_str(&index_text).map_err(|e| Error::parse("индекс ассетов", e))?;
+            let assets_root = self.data.assets();
+            let missing: u64 = tasks
+                .iter()
+                .filter(|t| !t.dest.exists())
+                .map(|t| t.size.unwrap_or(0))
+                .sum::<u64>()
+                + index
+                    .objects
+                    .values()
+                    // Чужой индекс: срез по байтам только для ASCII, иначе паника.
+                    .filter(|o| match o.hash.get(..2) {
+                        Some(dir) => !assets_root.join("objects").join(dir).join(&o.hash).exists(),
+                        None => true,
+                    })
+                    .map(|o| o.size)
+                    .sum::<u64>();
+            if missing > limit {
+                return Err(crate::metered::ask_error(missing));
+            }
+        }
         self.emit(Stage::Libraries, None);
         let summary = download::download_all(
             tasks,
@@ -499,6 +532,7 @@ mod tests {
             verify: Verify::Quick,
             cancel: Cancel::new(),
             on_event: None,
+            ask_above: None,
         };
         let a = inst.extract_natives("26.3", &[]).unwrap();
         let again = inst.extract_natives("26.3", &[]).unwrap();

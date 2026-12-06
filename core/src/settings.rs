@@ -435,6 +435,9 @@ pub struct GlobalSettings {
     /// Раз в неделю тихо обновлять Java, которую скачал Axel' (в пределах той же версии).
     #[serde(default = "yes")]
     pub update_java: bool,
+    /// Экономия трафика: выключена, на мобильном интернете (по умолчанию) или всегда.
+    #[serde(default)]
+    pub traffic_saver: crate::metered::TrafficSaver,
     /// Что из настроек игры общее для всех сборок (пусто — у каждой сборки всё своё).
     #[serde(default)]
     pub shared_options: Vec<crate::shared_options::Part>,
@@ -519,6 +522,7 @@ impl Default for GlobalSettings {
             check_launcher_updates: true,
             check_mod_updates: true,
             update_java: true,
+            traffic_saver: crate::metered::TrafficSaver::Auto,
             shared_options: Vec::new(),
             trash_days: default_trash_days(),
             system_notifications: true,

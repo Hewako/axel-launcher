@@ -39,6 +39,7 @@ async fn token_never_reaches_logs_events_or_preview() {
         verify: Verify::Quick,
         cancel: Cancel::new(),
         on_event: None,
+        ask_above: None,
     }
     .plan(&version, "26.3")
     .unwrap();

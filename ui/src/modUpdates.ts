@@ -43,7 +43,11 @@ export function watchModUpdates(list: () => Instance[]) {
   const java = () => api.javaUpdateCheck().then((list) => {
     for (const j of list) pushNote({ kind: "info", title: src("Java {0} обновлена: {1} → {2}", j.major, j.from, j.to) });
   }).catch(() => { /* нет сети — в следующий раз */ });
-  window.setTimeout(() => { tick(); java(); }, 60_000);
-  window.setInterval(java, 3600_000);
-  timer = window.setInterval(tick, 3600_000);
+  // На мобильном интернете (или в режиме «Всегда») фоновые проверки ждут до следующего часа.
+  const both = async () => {
+    if (await api.trafficSaving().catch(() => false)) return;
+    tick(); java();
+  };
+  window.setTimeout(both, 60_000);
+  timer = window.setInterval(both, 3600_000);
 }

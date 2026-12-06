@@ -10,6 +10,7 @@ export const CORE_EN: Record<string, string> = {
   "файл или папка не найдены": "file or folder not found",
   "диск только для чтения": "the disk is read-only",
   "Модпак сделан для загрузчика «{0}», Axel' его пока не поддерживает": "The modpack is made for the “{0}” loader, which Axel' doesn't support yet",
+  "Мобильный интернет: нужно скачать {0} МБ. Подключитесь к Wi-Fi или разрешите загрузку.": "Mobile internet: {0} MB to download. Connect to Wi-Fi or allow the download.",
   "{0} в модпаке слишком большой: модпак повреждён": "{0} in the modpack is too large: the modpack is damaged",
   "Файл настроек сборки повреждён: {0}. Верните сборку из «Истории» или удалите её": "The profile settings file is damaged: {0}. Restore the profile from History or delete it",
   "аргументы из файла не принимаются, впишите их сами": "arguments from a file are not accepted, type them in yourself",
