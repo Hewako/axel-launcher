@@ -1750,4 +1750,11 @@ export const EN: Record<string, string> = {
   "мод Controlify: геймпад в меню и в игре": "Controlify mod: gamepad in menus and in game",
   "Портативная версия: данные лежат рядом с программой": "Portable version: data is kept next to the program",
   "Распакуйте zip поверх папки с программой, миры и сборки останутся.": "Unpack the zip over the program folder, worlds and profiles stay.",
+  "На вкладке «Моды» Mod Doctor проверяет моды перед запуском, а после краша подсказывает, какой мод виноват.": "On the Mods tab, Mod Doctor checks mods before launch and, after a crash, points to the mod that caused it.",
+  "Переводчик модов скачан": "Mod translator downloaded",
+  "Кнопка «Русифицировать» у модов без русского языка теперь переводит сразу.": "The Russify button on mods without Russian now translates right away.",
+  "Переводчик модов не скачался": "Mod translator didn't download",
+  "Моды без русского языка можно перевести прямо на компьютере, без интернета. Для этого один раз скачивается переводчик, {0}.": "Mods without Russian can be translated right on this computer, offline. The translator is downloaded once, {0}.",
+  "Скачивается в фоне, можно продолжать. Когда закончится, придёт уведомление.": "Downloading in the background, you can carry on. You'll get a notification when it's done.",
+  "Скачать переводчик": "Download the translator",
 };

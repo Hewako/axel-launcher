@@ -433,9 +433,8 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
     } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
     setReload((n) => n + 1);
   };
-  const tabs: [Main, React.ReactNode][] = MAIN.map(([m, l]) => [m, m === "mods" && issues > 0
-    // Точка вместо числа (решение владельца 12.11.2026): красная — мешает запуску, оранжевая — только замечания.
-    ? <>{l} <span className={`mdot ${blocking.length ? "err" : "warn"}`} role="img" aria-label={t("замечаний: {0}", issues) + (blocking.length ? `, ${t("мешает запуску: {0}", blocking.length)}` : "")} /></> : l]);
+  // У «Модов» метка для тура; точка вместо числа (решение владельца 12.11.2026): красная — мешает запуску, оранжевая — только замечания.
+  const tabs: [Main, React.ReactNode][] = MAIN.map(([m, l]) => [m, m === "mods" ? <span data-tour="mods">{l}{issues > 0 && <>{" "}<span className={`mdot ${blocking.length ? "err" : "warn"}`} role="img" aria-label={t("замечаний: {0}", issues) + (blocking.length ? `, ${t("мешает запуску: {0}", blocking.length)}` : "")} /></>}</span> : l]);
   // Меню «Ещё» закрывается кликом мимо него.
   useEffect(() => {
     if (!more) return;

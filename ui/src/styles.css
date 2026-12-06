@@ -660,6 +660,7 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .tour-card { position: fixed; background: var(--panel); border: 1px solid var(--ctl); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 6px; }
 .tour-card h2 { margin: 0; font-size: 16px; }
 .tour-card p { margin: 0 0 6px; }
+.tour-offer { border-top: 1px solid var(--ctl); padding-top: 8px; display: grid; gap: 6px; justify-items: start; }
 .tour-acts { display: flex; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } }
 /* Предпросмотр модпака. */
