@@ -3124,7 +3124,9 @@ async fn data_dir_change(
         return Err("Сначала закройте игру".into());
     }
     if axel_core::relocate::portable_root().is_some() {
-        return Err("В портативной версии данные всегда лежат рядом с программой, в папке data".into());
+        return Err(
+            "В портативной версии данные всегда лежат рядом с программой, в папке data".into(),
+        );
     }
     let cur = state.data.root().to_path_buf();
     let emitter = app.clone();
