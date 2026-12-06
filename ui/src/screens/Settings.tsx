@@ -161,6 +161,9 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         <Row label={t("Сообщать о новой версии Axel'")} hint={t("проверка на GitHub при запуске, скачивание только по вашему нажатию")} reset={reset("check_launcher_updates")}>
           <label className="row"><input type="checkbox" checked={s.check_launcher_updates} onChange={(e) => setS({ ...s, check_launcher_updates: e.target.checked })} /></label>
         </Row>
+        <Row label={t("Сообщать о новых версиях модов")} hint={t("раз в сутки проверяет моды всех сборок, обновляет только по вашему нажатию")} reset={reset("check_mod_updates")}>
+          <label className="row"><input type="checkbox" checked={s.check_mod_updates} onChange={(e) => setS({ ...s, check_mod_updates: e.target.checked })} /></label>
+        </Row>
         <Row label={t("Канал обновлений")} hint={t("в тестовом новые версии приходят раньше, но в них бывают ошибки")} reset={reset("update_channel")}>
           <div className="seg" role="radiogroup" aria-label={t("Канал обновлений")}>
             {([["stable", t("Стабильный")], ["beta", t("Тестовый")]] as const).map(([v, l]) => (

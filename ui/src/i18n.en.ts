@@ -1664,4 +1664,8 @@ export const EN: Record<string, string> = {
   "Мир, открытый в новой версии, в старой уже не откроется, поэтому в новую сборку идут копии.": "A world opened in a newer version won't open in the old one, so the new profile gets copies.",
   "Создать сборку на {0}": "Create profile on {0}",
   "Перенести на другую версию игры…": "Move to another game version…",
+  "В «{0}» есть обновления модов: {1}": "Mod updates in “{0}”: {1}",
+  "и ещё {0}": "and {0} more",
+  "Сообщать о новых версиях модов": "Notify about new mod versions",
+  "раз в сутки проверяет моды всех сборок, обновляет только по вашему нажатию": "checks mods of all profiles once a day, updates only when you click",
 };

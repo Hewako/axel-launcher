@@ -429,6 +429,9 @@ pub struct GlobalSettings {
     /// Проверять, вышла ли новая версия Axel' (страница релизов GitHub).
     #[serde(default = "yes")]
     pub check_launcher_updates: bool,
+    /// Раз в сутки проверять обновления модов во всех сборках и сообщать о новых.
+    #[serde(default = "yes")]
+    pub check_mod_updates: bool,
     /// Сколько дней удалённая сборка лежит в корзине целиком (1–60, по умолчанию 30). Потом её
     /// папка удаляется, а рецепт остаётся в истории.
     #[serde(default = "default_trash_days")]
@@ -508,6 +511,7 @@ impl Default for GlobalSettings {
             backup_copy_dir: None,
             download_limit_kbps: 0,
             check_launcher_updates: true,
+            check_mod_updates: true,
             trash_days: default_trash_days(),
             system_notifications: true,
             notification_sound: true,

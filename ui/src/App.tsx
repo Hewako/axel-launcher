@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isPackPath, mb, mods, statusOf, type AccountRef, type AppInfo, type DoctorReport, type GlobalSettings, type Instance, type LauncherRelease, type SearchHit } from "./api";
 import { isActive, launches, useLaunches } from "./launches";
 import { Accounts } from "./screens/Accounts";
@@ -22,6 +22,7 @@ import { UpdateNotice } from "./ui/UpdateNotice";
 import { DialogProvider, useDialog } from "./ui/Dialog";
 import { askCopyDir } from "./ui/BackupCopy";
 import { nick, path, setStreamer, useStreamer } from "./streamer";
+import { watchModUpdates } from "./modUpdates";
 import { markRead, pushNote, setNotifyPrefs, useNotes, type JumpTarget } from "./notify";
 import { useGameWindow } from "./ui/GameWindow";
 import { src, syncLang, t, takeResume } from "./i18n";
@@ -90,6 +91,8 @@ function Shell() {
   const states = useLaunches();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [instances, setInstances] = useState<Instance[]>([]);
+  const instRef = useRef(instances);
+  instRef.current = instances;
   const [broken, setBroken] = useState<{ dir: string; reason: string }[]>([]);
   const [modsCount, setModsCount] = useState<Record<string, number>>({});
   const [accounts, setAccounts] = useState<AccountRef[]>([]);
@@ -163,6 +166,7 @@ function Shell() {
 
   useEffect(() => {
     launches.start();
+    watchModUpdates(() => instRef.current);
     api.appInfo().then(setInfo);
     api.globalSettings().then((g) => { setTheme(g.theme); applyTheme(g.theme); applyAppearance(g); setFirstRun(!g.first_run_done); syncLang(g.language); setSettingsRead(true); setNotifyPrefs(g); }).catch(() => applyTheme("dark"));
     refresh();
