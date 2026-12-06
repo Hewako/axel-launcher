@@ -22,6 +22,9 @@ pub struct Release {
 /// `.deb` или `.rpm` нужен, надёжно не определить, и там открываем страницу релиза.
 pub fn download_asset(os: &str, appimage: bool) -> Option<&'static str> {
     match os {
+        "windows" if crate::relocate::portable_root().is_some() => {
+            Some("Axel-Launcher-Windows-portable.zip")
+        }
         "windows" => Some("Axel-Launcher-Windows.exe"),
         "macos" => Some("Axel-Launcher-macOS.dmg"),
         "linux" if appimage => Some("Axel-Launcher-Linux.AppImage"),

@@ -132,7 +132,7 @@ jobs:
               put "$(ls "$OUT"/nsis/*.exe)" Axel-Launcher-Windows.exe sig
               dir="portable/Axel Launcher Dev"; mkdir -p "$dir"
               cp target/debug/axel-ui.exe "$dir/Axel Launcher Dev.exe"
-              cp ui/src-tauri/THIRD-PARTY-NOTICES.txt .github/release/README-portable.txt "$dir/"
+              cp ui/src-tauri/THIRD-PARTY-NOTICES.txt .github/release/README-portable.txt .github/release/portable.txt "$dir/"
               (cd portable && 7z a -tzip ../up/Axel-Launcher-Windows-portable.zip "Axel Launcher Dev" >/dev/null) ;;
             Linux)
               put "$(ls "$OUT"/deb/*.deb)" Axel-Launcher-Linux.deb sig

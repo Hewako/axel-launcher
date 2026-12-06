@@ -23,7 +23,7 @@ export function UpdateNotice({ release, variant, onLater }: { release: LauncherR
       <Icon name="info" size={18} />
       <div className="txt">
         <b>{t("Вышла новая версия Axel' {0}", release.version)}</b>
-        <span>{busy ? t("Скачиваем и ставим, потом Axel' перезапустится…") : self ? t("Обновится за минуту, миры и сборки останутся.") : release.download_url ? t("Установите поверх, миры и сборки останутся.") : t("Её можно скачать на странице релизов.")}</span>
+        <span>{busy ? t("Скачиваем и ставим, потом Axel' перезапустится…") : self ? t("Обновится за минуту, миры и сборки останутся.") : release.download_url?.endsWith(".zip") ? t("Распакуйте zip поверх папки с программой, миры и сборки останутся.") : release.download_url ? t("Установите поверх, миры и сборки останутся.") : t("Её можно скачать на странице релизов.")}</span>
         {err && <span className="err small">{err}</span>}
       </div>
       <div className="acts">

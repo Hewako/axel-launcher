@@ -1,0 +1,8 @@
+Этот файл включает портативный режим Axel'.
+
+Пока он лежит рядом с «Axel Launcher.exe», миры, сборки и настройки хранятся в папке data
+рядом с программой, а не в %USERPROFILE%\.axel. Удалите этот файл, чтобы лаунчер снова
+работал с обычной папкой данных.
+
+This file turns on portable mode: worlds, profiles and settings are kept in the data folder
+next to the program instead of %USERPROFILE%\.axel. Delete it to use the regular data folder.

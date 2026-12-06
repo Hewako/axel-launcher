@@ -11,6 +11,8 @@ export function DataDirButton() {
   const [ask, setAsk] = useState<DataDirCheck | null>(null);
   const [moving, setMoving] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState("");
+  const [portable, setPortable] = useState(false);
+  useEffect(() => { api.appInfo().then((i) => setPortable(!!i.portable)).catch(() => {}); }, []);
   useEffect(() => {
     const off = listen<[number, number]>("data-move", ({ payload: [done, total] }) => setMoving({ done, total }));
     return () => { off.then((f) => f()).catch(() => {}); };
@@ -36,6 +38,7 @@ export function DataDirButton() {
 
   const pct = moving && moving.total ? Math.min(100, Math.round((moving.done / moving.total) * 100)) : 0;
   const tight = !!ask && ask.free != null && ask.free < ask.size;
+  if (portable) return <span className="muted small">{t("Портативная версия: данные лежат рядом с программой")}</span>;
   return (
     <>
       <button className="btn" onClick={choose}>{t("Выбрать другую папку…")}</button>

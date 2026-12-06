@@ -521,6 +521,10 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
     catch (e) { await dialog.alert(t("Не удалось подобрать моды"), errText(e)); }
     finally { setFpsBusy(false); }
   };
+  const controlify = async () => {
+    try { setPlan({ title: t("Играть с геймпада"), plan: await mods.planInstall(inst.id, "controlify"), reason: t("Перед установкой Controlify") }); }
+    catch (e) { await dialog.alert(t("Не удалось подобрать Controlify"), errText(e)); }
+  };
   const pin = async (f: ModFile) => {
     try { await mods.pin(inst.id, f.file_name, !f.source?.pinned); load(); refreshUpdates(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
   };
@@ -667,6 +671,11 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
             <button role="menuitem" disabled={grouping} onClick={() => { close(); autoGroups(); }}>
               {grouping ? t("Раскладываем…") : t("Разложить по наборам")}<small>{t("графика, интерфейс, оптимизация и другие")}</small>
             </button>
+            {(inst.loader === "fabric" || inst.loader === "quilt" || inst.loader === "neoforge") && (
+              <button role="menuitem" disabled={running} onClick={() => { close(); controlify(); }}>
+                {t("Играть с геймпада…")}<small>{t("мод Controlify: геймпад в меню и в игре")}</small>
+              </button>
+            )}
             {(inst.loader === "forge" || inst.loader === "fabric" || inst.loader === "quilt") && (
               <button role="menuitem" disabled={running} onClick={() => { close(); setOptifine(true); }}>
                 {t("Добавить OptiFine…")}<small>{t("скачайте файл на optifine.net, Axel' сам его найдёт")}</small>

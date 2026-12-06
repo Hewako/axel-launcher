@@ -50,6 +50,8 @@ struct AppInfo {
     /// Свободно на диске с данными Axel' (для проверки перед запуском).
     free_bytes: Option<u64>,
     os: &'static str,
+    /// Портативная версия: данные рядом с программой, папку не сменить.
+    portable: bool,
 }
 
 /// Событие комнаты для интерфейса: шаги из ядра или ошибка (комната при этом закрыта).
@@ -303,6 +305,7 @@ fn app_info(state: State<AppState>) -> AppInfo {
         curseforge: axel_core::curseforge::api_key().is_some(),
         free_bytes: axel_core::paths::free_space(state.data.root()),
         os: std::env::consts::OS,
+        portable: axel_core::relocate::portable_root().is_some(),
     }
 }
 
@@ -2688,6 +2691,10 @@ fn bisect_step(
 /// (пакеты .deb и .rpm обновляет система).
 #[tauri::command]
 fn launcher_can_self_update() -> bool {
+    // Портативную версию обновление поставило бы установщиком в Program Files, мимо папки с ней.
+    if axel_core::relocate::portable_root().is_some() {
+        return false;
+    }
     !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
 }
 
@@ -3115,6 +3122,9 @@ async fn data_dir_change(
 ) -> CmdResult<()> {
     if !state.registry.running_ids().is_empty() {
         return Err("Сначала закройте игру".into());
+    }
+    if axel_core::relocate::portable_root().is_some() {
+        return Err("В портативной версии данные всегда лежат рядом с программой, в папке data".into());
     }
     let cur = state.data.root().to_path_buf();
     let emitter = app.clone();

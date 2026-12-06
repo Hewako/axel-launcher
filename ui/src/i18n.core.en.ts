@@ -617,4 +617,5 @@ export const CORE_EN: Record<string, string> = {
   "Сборка уже на этой версии игры": "The profile is already on this game version",
   "Выключенные моды перенесутся как есть, выключенными: {0}": "Disabled mods are moved as they are, disabled: {0}",
   "Перенос на Minecraft {0}": "Move to Minecraft {0}",
+  "В портативной версии данные всегда лежат рядом с программой, в папке data": "In the portable version data is always kept next to the program, in the data folder",
 };

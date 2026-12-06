@@ -25,6 +25,9 @@ pub fn pointer_file() -> Option<PathBuf> {
 /// Папка данных: из файла-указателя или по умолчанию. Если записанной папки нет (например,
 /// внешний диск не подключён), берём папку по умолчанию, а не создаём пустую на месте диска.
 pub fn resolve_root() -> Option<PathBuf> {
+    if let Some(root) = portable_root() {
+        return Some(open_portable(&root));
+    }
     if let Some(p) = pointer_file()
         .and_then(|f| std::fs::read_to_string(f).ok())
         .map(|s| PathBuf::from(s.trim()))
@@ -37,6 +40,37 @@ pub fn resolve_root() -> Option<PathBuf> {
         &root,
         DataDir::old_default_root().as_deref(),
     ))
+}
+
+/// Метка портативной версии: файл рядом с программой (кладётся в zip-версию для Windows).
+pub const PORTABLE_MARK: &str = "portable.txt";
+/// Где портативная версия видела свою папку в прошлый раз (флешка могла сменить букву диска).
+const LAST_ROOT: &str = "portable-last-root.txt";
+
+/// Портативный режим: рядом с программой лежит `portable.txt` — данные в папке `data` рядом
+/// с ней, а не в `~/.axel`. Файл-указатель из «Настроек» тогда не используется.
+pub fn portable_root() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join(PORTABLE_MARK).is_file().then(|| dir.join("data"))
+}
+
+/// Открыть папку портативной версии. Если она переехала (другая буква флешки, другая папка),
+/// полные пути в настройках переписываются на новое место.
+fn open_portable(root: &Path) -> PathBuf {
+    let _ = std::fs::create_dir_all(root);
+    let mark = root.join(LAST_ROOT);
+    let old = std::fs::read_to_string(&mark)
+        .ok()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.is_absolute());
+    if old.as_deref() != Some(root) {
+        if let Some(old) = old {
+            rewrite_paths(root, &old);
+        }
+        let _ = write_atomic(&mark, root.display().to_string().as_bytes());
+    }
+    root.to_path_buf()
 }
 
 /// Лаунчер раньше назывался Quarry и хранил данные в `~/.quarry`. Если новой папки ещё нет,
@@ -325,6 +359,37 @@ fn rewrite_paths(root: &Path, old: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_rewrites_paths_after_move() {
+        let root = tmp("portable-new");
+        std::fs::create_dir_all(&root).unwrap();
+        let old = PathBuf::from(if cfg!(windows) {
+            r"E:\Axel\data"
+        } else {
+            "/Volumes/OLD/Axel/data"
+        });
+        std::fs::write(root.join(LAST_ROOT), old.display().to_string()).unwrap();
+        let java = old.join("java").join("bin");
+        std::fs::write(
+            root.join("launcher.toml"),
+            format!("java = {:?}\n", java.display().to_string()),
+        )
+        .unwrap();
+        assert_eq!(open_portable(&root), root);
+        let text = std::fs::read_to_string(root.join("launcher.toml")).unwrap();
+        assert!(
+            text.contains(&root.display().to_string().replace('\\', "\\\\")),
+            "{text}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(LAST_ROOT)).unwrap(),
+            root.display().to_string()
+        );
+        // Повторный запуск на том же месте ничего не меняет.
+        assert_eq!(open_portable(&root), root);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("axel-reloc-{name}-{}", std::process::id()));

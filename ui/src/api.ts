@@ -165,6 +165,8 @@ export interface AppInfo {
   data_dir: string;
   microsoft_configured: boolean;
   os: string;
+  /** Портативная версия: данные в папке data рядом с программой. */
+  portable?: boolean;
 }
 
 export interface VersionEntry { id: string; type: string; releaseTime: string }

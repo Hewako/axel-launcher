@@ -9,6 +9,7 @@ import type { Instance } from "./api";
 import App from "./App";
 import "./fonts";
 import "./styles.css";
+import { startGamepad } from "./gamepad";
 
 const now = Math.floor(Date.now() / 1000);
 const instances: Instance[] = [
@@ -272,6 +273,7 @@ mockIPC((cmd, args) => {
   }
 }, { shouldMockEvents: true });
 
+startGamepad();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <App />

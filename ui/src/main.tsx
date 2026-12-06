@@ -3,6 +3,9 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./fonts";
 import "./styles.css";
+import { startGamepad } from "./gamepad";
+
+startGamepad();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

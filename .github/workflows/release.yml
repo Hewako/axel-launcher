@@ -112,6 +112,7 @@ jobs:
           Copy-Item "target/release/axel-ui.exe" "$dir/Axel Launcher.exe"
           Copy-Item "ui/src-tauri/THIRD-PARTY-NOTICES.txt" $dir
           Copy-Item ".github/release/README-portable.txt" $dir
+          Copy-Item ".github/release/portable.txt" $dir
           Compress-Archive -Path $dir -DestinationPath "Axel-Launcher-Windows-portable.zip" -Force
           # --clobber: при повторном запуске сборки заменить уже выложенный zip, а не упасть.
           gh release upload $env:TAG "Axel-Launcher-Windows-portable.zip" --repo $env:REPO --clobber

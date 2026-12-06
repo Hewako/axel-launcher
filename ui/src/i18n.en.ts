@@ -1743,4 +1743,11 @@ export const EN: Record<string, string> = {
   "Подобрать под компьютер": "Fit to this computer",
   "Видеокарта этого компьютера слабая для шейдеров: игра может идти рывками. Если так, выключите шейдер или выберите полегче.": "This computer's graphics card is weak for shaders: the game may stutter. If it does, turn the shader off or pick a lighter one.",
   "На Mac может не запуститься: шейдеру нужен OpenGL 4.3, а macOS поддерживает только 4.1": "May not start on a Mac: the shader needs OpenGL 4.3, and macOS supports only 4.1",
+  "Играть с геймпада": "Play with a gamepad",
+  "Перед установкой Controlify": "Before installing Controlify",
+  "Не удалось подобрать Controlify": "Couldn't pick a Controlify version",
+  "Играть с геймпада…": "Play with a gamepad…",
+  "мод Controlify: геймпад в меню и в игре": "Controlify mod: gamepad in menus and in game",
+  "Портативная версия: данные лежат рядом с программой": "Portable version: data is kept next to the program",
+  "Распакуйте zip поверх папки с программой, миры и сборки останутся.": "Unpack the zip over the program folder, worlds and profiles stay.",
 };
