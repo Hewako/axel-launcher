@@ -3,7 +3,6 @@
 
 use crate::error::{Error, IoContext, Result};
 use crate::paths::safe_join;
-use std::io::Read;
 use std::path::Path;
 
 /// Распаковать .tar.gz в `dest`. Символические ссылки допускаются только относительные
@@ -81,9 +80,9 @@ pub fn extract_zip_filtered(
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).at(parent)?;
         }
-        let mut buf = Vec::with_capacity(entry.size() as usize);
-        entry.read_to_end(&mut buf).at(archive)?;
-        std::fs::write(&target, buf).at(&target)?;
+        // Потоком: размер из заголовка архива может быть любым, память под него не берём.
+        let mut out = std::fs::File::create(&target).at(&target)?;
+        std::io::copy(&mut entry, &mut out).at(&target)?;
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {
             use std::os::unix::fs::PermissionsExt;

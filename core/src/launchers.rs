@@ -539,4 +539,57 @@ mod tests {
         assert!(src.join("mods/a.jar").is_file());
         assert_eq!(r.instance.loader, LoaderKind::Fabric);
     }
+
+    /// Злые данные из чужой папки: путь в названии, мусор в версиях и памяти,
+    /// ссылка на чужие файлы — ничего из этого не выходит за папку сборки.
+    #[test]
+    fn hostile_instance_folder_stays_inside() {
+        let t = tmp("hostile");
+        let secret = t.join("secret");
+        write(&secret, "passwords.txt", "top");
+        let src = t.join("Evil");
+        write(
+            &src,
+            "instance.json",
+            r#"{"name":"../../../../etc/<script>alert(1)</script>","mcVersion":"1.21.1",
+                "modLoader":"1.21.1-fabric-../../x","memory":999999999}"#,
+        );
+        let d = detect(&src).unwrap();
+        assert_eq!(d.memory_mb, None, "память вне 512 МБ..256 ГБ отбрасывается");
+        assert_eq!(d.pack.loader_version, None, "версия с путём отбрасывается");
+        let store = InstanceStore::new(crate::paths::DataDir::new(t.join("data")));
+
+        write(
+            &src,
+            "instance.json",
+            r#"{"name":"../../../../etc/<b>x</b>","mcVersion":"1.21.1","modLoader":"1.21.1-fabric-0.16.10"}"#,
+        );
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&secret, src.join("config")).unwrap();
+        let r = import(&store, &src).unwrap();
+        let game = store.game_dir(&r.instance.id).unwrap();
+        assert!(game.starts_with(t.join("data")));
+        assert!(!r.instance.id.contains(".."));
+        assert!(!game.join("config/passwords.txt").exists());
+        assert!(!t.join("etc").exists());
+        assert!(!t.join("data/etc").exists());
+    }
+
+    #[test]
+    fn broken_and_empty_manifests_are_errors() {
+        let t = tmp("broken");
+        for (i, text) in ["", "{", "null", "[]", r#"{"name":5}"#, "\u{0}\u{0}"]
+            .iter()
+            .enumerate()
+        {
+            let d = t.join(format!("b{i}"));
+            write(&d, "instance.json", text);
+            assert!(detect(&d).is_err(), "{text:?}");
+            write(&d, "minecraftinstance.json", text);
+            assert!(detect(&d).is_err(), "{text:?}");
+        }
+        let d = t.join("jar");
+        write(&d, "bin/modpack.jar", "not a zip");
+        assert!(detect(&d).is_err());
+    }
 }

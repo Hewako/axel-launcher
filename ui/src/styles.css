@@ -134,6 +134,9 @@ h3 { font-size: 1em; margin-block: 1.33em; }
 .alert .h { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .alert .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* Длинное название без пробелов (сборка, мод, мир, сервер) переносится, а не растягивает таблицу за окно. */
+td:first-child { overflow-wrap: anywhere; }
+td .btn { white-space: nowrap; }
 th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 8px; border-bottom: 1px solid var(--line); }
 td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .setting { display: grid; grid-template-columns: 220px 1fr auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }

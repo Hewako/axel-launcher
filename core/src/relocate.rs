@@ -334,10 +334,11 @@ fn rewrite_paths(root: &Path, old: &Path) {
         return;
     }
     // В TOML обратная косая черта (пути Windows) записана удвоенной.
-    let pairs = [
-        (old_s.replace('\\', "\\\\"), new_s.replace('\\', "\\\\")),
-        (old_s, new_s),
-    ];
+    let mut pairs = Vec::new();
+    if old_s.contains('\\') {
+        pairs.push((old_s.replace('\\', "\\\\"), new_s.replace('\\', "\\\\")));
+    }
+    pairs.push((old_s, new_s));
     let mut files = vec![root.join("launcher.toml")];
     if let Ok(rd) = std::fs::read_dir(root.join("instances")) {
         files.extend(rd.flatten().map(|e| e.path().join("instance.toml")));
@@ -346,19 +347,54 @@ fn rewrite_paths(root: &Path, old: &Path) {
         let Ok(text) = std::fs::read_to_string(&f) else {
             continue;
         };
-        let mut out = text.clone();
-        for (a, b) in &pairs {
-            out = out.replace(a.as_str(), b);
-        }
+        let out = replace_paths(&text, &pairs);
         if out != text {
             let _ = write_atomic(&f, out.as_bytes());
         }
     }
 }
 
+/// Заменить старые пути на новые за один проход и только целиком: `…/data` не задевает
+/// `…/data2`, а новый путь, внутри которого есть старый, не заменяется второй раз.
+fn replace_paths(text: &str, pairs: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'outer: while !rest.is_empty() {
+        for (a, b) in pairs {
+            if let Some(after) = rest
+                .strip_prefix(a.as_str())
+                .filter(|r| r.is_empty() || r.starts_with(['/', '\\', '"', '\'']))
+            {
+                out.push_str(b);
+                rest = after;
+                continue 'outer;
+            }
+        }
+        let ch = rest.chars().next().unwrap_or_default();
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replaces_whole_paths_only_once() {
+        let pairs = vec![("/G/data".to_string(), "/G/data2/data".to_string())];
+        let text = "a = \"/G/data/java\"\nb = \"/G/data2/x\"\nc = \"/G/data\"\n";
+        assert_eq!(
+            replace_paths(text, &pairs),
+            "a = \"/G/data2/data/java\"\nb = \"/G/data2/x\"\nc = \"/G/data2/data\"\n"
+        );
+        let win = vec![(r"E:\\A\\data".to_string(), r"F:\\B".to_string())];
+        assert_eq!(
+            replace_paths(r#"j = "E:\\A\\data\\java" k = "E:\\A\\data old""#, &win),
+            r#"j = "F:\\B\\java" k = "E:\\A\\data old""#
+        );
+    }
 
     #[test]
     fn portable_rewrites_paths_after_move() {

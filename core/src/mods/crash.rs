@@ -298,8 +298,9 @@ pub fn analyze(
 /// Текст crash-report, если игра его создала.
 pub fn read_crash_report(path: &Path) -> Vec<String> {
     let mut s = String::new();
-    if let Ok(mut f) = std::fs::File::open(path) {
-        let _ = f.read_to_string(&mut s);
+    if let Ok(f) = std::fs::File::open(path) {
+        // Отчёт о падении — килобайты; огромный файл не грузим в память целиком.
+        let _ = f.take(16 * 1024 * 1024).read_to_string(&mut s);
     }
     s.lines().take(4000).map(str::to_string).collect()
 }

@@ -16,7 +16,6 @@ use crate::mods::lock::{Layer, LockEntry, PackLock, Source};
 use crate::paths::{DataDir, safe_join, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize)]
@@ -303,12 +302,12 @@ fn extract_prefix(
         if let Some(p) = target.parent() {
             std::fs::create_dir_all(p).at(p)?;
         }
-        let mut buf = Vec::new();
-        e.read_to_end(&mut buf).at(zip_path)?;
         // Файл на месте может быть жёсткой ссылкой из общего хранилища: запись поверх изменила
         // бы его во всех сборках. Убираем старое имя и пишем новый, отдельный файл.
+        // Пишем потоком: «бомба» в архиве не разворачивается целиком в памяти.
         let _ = std::fs::remove_file(&target);
-        std::fs::write(&target, buf).at(&target)?;
+        let mut out = std::fs::File::create(&target).at(&target)?;
+        std::io::copy(&mut e, &mut out).at(&target)?;
         n += 1;
     }
     Ok(n)

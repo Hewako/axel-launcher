@@ -511,11 +511,13 @@ async fn vanilla_glossary(data: &DataDir, game_version: &str) -> Glossary {
     }
 }
 
+/// Самый большой языковой файл мода, который читаем (у крупных модов — около 2 МБ).
+const LANG_MAX: u64 = 16 * 1024 * 1024;
+
 fn read_zip_text(jar: &Path, name: &str) -> Option<String> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
-    let mut f = zip.by_name(name).ok()?;
-    let mut s = String::new();
-    std::io::Read::read_to_string(&mut f, &mut s).ok()?;
+    let bytes = crate::mods::meta::read_limited(zip.by_name(name).ok()?, LANG_MAX)?;
+    let s = String::from_utf8(bytes).ok()?;
     Some(s.trim_start_matches('\u{feff}').to_string())
 }
 
@@ -579,12 +581,13 @@ fn english_without_russian(jar: &Path) -> Result<Vec<(String, LangFormat, String
         if has_ru || !crate::paths::is_plain_file_name(ns) {
             continue;
         }
-        let mut s = String::new();
-        std::io::Read::read_to_string(
-            &mut zip.by_name(n).map_err(|e| Error::parse("мод", e))?,
-            &mut s,
-        )
-        .at(jar)?;
+        // Языковой файл — сотни килобайт; больше — повреждённый или вредный мод, пропускаем.
+        let entry = zip.by_name(n).map_err(|e| Error::parse("мод", e))?;
+        let Some(s) = crate::mods::meta::read_limited(entry, LANG_MAX)
+            .and_then(|b| String::from_utf8(b).ok())
+        else {
+            continue;
+        };
         out.push((
             ns.to_string(),
             format,
@@ -824,7 +827,18 @@ mod tests {
                 .unwrap();
             std::io::Write::write_all(&mut z, t.as_bytes()).unwrap();
         }
+        // «Бомба»: в архиве килобайты, а распакованный файл больше предела — пропускается.
+        z.start_file(
+            "assets/d/lang/en_us.json",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        let chunk = vec![b' '; 1024 * 1024];
+        for _ in 0..=LANG_MAX / chunk.len() as u64 {
+            std::io::Write::write_all(&mut z, &chunk).unwrap();
+        }
         z.finish().unwrap();
+        assert!(std::fs::metadata(&jar).unwrap().len() < 1024 * 1024);
         let f = english_without_russian(&jar).unwrap();
         let names: Vec<&str> = f.iter().map(|x| x.0.as_str()).collect();
         assert_eq!(names, ["b", "c"]);
