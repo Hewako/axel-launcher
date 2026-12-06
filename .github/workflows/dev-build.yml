@@ -4,7 +4,9 @@
 # Название: v<версия>-d (v1.0.0-d), повторные сборки той же версии — v1.0.0-d.2 и дальше.
 #
 # Запуск: отправка коммита в ветку `dev-build` (git push origin HEAD:refs/heads/dev-build) или вручную.
-# Результат — ТОЛЬКО черновик релиза: черновики видят лишь владельцы репозитория. Не публиковать.
+# Сначала черновик; когда все три системы собраны и набор файлов полный, релиз публикуется сам
+# и становится «Latest» (решение владельца 06.12.2026). У него есть latest.json и подписи .sig:
+# лаунчеры игроков (и обычной 1.1.0, и Dev) ставят его через автообновление.
 # Приложение называется «Axel Launcher Dev» (окно — «Axel' Dev»); на Windows установщик сам
 # удаляет обычный Axel Launcher (installer/hooks-dev.nsh), миры и профили остаются.
 name: Сборка разработчика
@@ -78,7 +80,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest, args: "--target universal-apple-darwin --bundles dmg", targets: "aarch64-apple-darwin,x86_64-apple-darwin", out: "target/universal-apple-darwin/debug/bundle" }
+          - { name: macOS, os: macos-latest, args: "--target universal-apple-darwin --bundles app,dmg", targets: "aarch64-apple-darwin,x86_64-apple-darwin", out: "target/universal-apple-darwin/debug/bundle" }
           - { name: Windows, os: windows-latest, args: "--bundles nsis", targets: "", out: "target/debug/bundle" }
           - { name: Linux, os: ubuntu-22.04, args: "--bundles deb,rpm,appimage", targets: "", out: "target/debug/bundle" }
     runs-on: ${{ matrix.os }}
@@ -119,9 +121,12 @@ jobs:
         env:
           AXEL_MS_CLIENT_ID: ${{ secrets.QUARRY_MS_CLIENT_ID }}
           AXEL_CURSEFORGE_KEY: ${{ secrets.QUARRY_CURSEFORGE_KEY }}
+          # Подпись файлов автообновления: открытая часть ключа — в tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
           ARGS: ${{ matrix.args }}
         run: |
-          echo '{"productName":"Axel Launcher Dev","identifier":"com.axel.launcher.dev","bundle":{"createUpdaterArtifacts":false,"windows":{"nsis":{"installerHooks":"installer/hooks-dev.nsh"}}}}' > dev-config.json
+          echo '{"productName":"Axel Launcher Dev","identifier":"com.axel.launcher.dev","bundle":{"createUpdaterArtifacts":true,"windows":{"nsis":{"installerHooks":"installer/hooks-dev.nsh"}}}}' > dev-config.json
           # shellcheck disable=SC2086
           npm run tauri build -- --debug --features dev-launch --config dev-config.json $ARGS
 
@@ -131,24 +136,28 @@ jobs:
           OUT: ${{ matrix.out }}
         run: |
           mkdir up
+          # Подпись автообновления лежит рядом с файлом (<файл>.sig): кладём её под новым именем.
+          put() { cp "$1" "up/$2"; if [ -n "${3:-}" ]; then cp "$1.sig" "up/$2.sig"; fi; }
           case "$RUNNER_OS" in
-            macOS) cp "$OUT"/dmg/*.dmg up/Axel-Launcher-macOS.dmg ;;
+            macOS)
+              put "$(ls "$OUT"/dmg/*.dmg)" Axel-Launcher-macOS.dmg
+              put "$(ls "$OUT"/macos/*.app.tar.gz)" Axel-Launcher-macOS.app.tar.gz sig ;;
             Windows)
-              cp "$OUT"/nsis/*.exe up/Axel-Launcher-Windows.exe
+              put "$(ls "$OUT"/nsis/*.exe)" Axel-Launcher-Windows.exe sig
               dir="portable/Axel Launcher Dev"; mkdir -p "$dir"
               cp target/debug/axel-ui.exe "$dir/Axel Launcher Dev.exe"
               cp ui/src-tauri/THIRD-PARTY-NOTICES.txt .github/release/README-portable.txt "$dir/"
               (cd portable && 7z a -tzip ../up/Axel-Launcher-Windows-portable.zip "Axel Launcher Dev" >/dev/null) ;;
             Linux)
-              cp "$OUT"/deb/*.deb up/Axel-Launcher-Linux.deb
-              cp "$OUT"/rpm/*.rpm up/Axel-Launcher-Linux.rpm
-              cp "$OUT"/appimage/*.AppImage up/Axel-Launcher-Linux.AppImage ;;
+              put "$(ls "$OUT"/deb/*.deb)" Axel-Launcher-Linux.deb sig
+              put "$(ls "$OUT"/rpm/*.rpm)" Axel-Launcher-Linux.rpm sig
+              put "$(ls "$OUT"/appimage/*.AppImage)" Axel-Launcher-Linux.AppImage sig ;;
           esac
           ls -la up
           gh release upload "$TAG" up/* --repo "$REPO" --clobber
 
   finalize:
-    name: Проверка файлов и суммы
+    name: Проверка, суммы и публикация
     needs: [prepare, build]
     runs-on: ubuntu-latest
     env:
@@ -156,20 +165,59 @@ jobs:
       REPO: ${{ github.repository }}
       TAG: ${{ needs.prepare.outputs.tag }}
     steps:
+      - uses: actions/checkout@v5
+
       - name: Набор файлов и контрольные суммы
         run: |
           expected=$(printf '%s\n' \
             Axel-Launcher-Linux.AppImage Axel-Launcher-Linux.deb Axel-Launcher-Linux.rpm \
-            Axel-Launcher-Windows-portable.zip Axel-Launcher-Windows.exe Axel-Launcher-macOS.dmg | sort)
+            Axel-Launcher-Windows-portable.zip Axel-Launcher-Windows.exe Axel-Launcher-macOS.dmg \
+            Axel-Launcher-macOS.app.tar.gz | sort)
           mkdir files && cd files
           gh release download "$TAG" --repo "$REPO" --pattern 'Axel-Launcher-*'
-          actual=$(ls | sort)
+          actual=$(ls | grep -v '\.sig$' | sort)
           if [ "$expected" != "$actual" ]; then
             echo "Набор файлов не совпал."; echo "Ожидалось:"; echo "$expected"; echo "Есть:"; echo "$actual"; exit 1
           fi
-          sha256sum Axel-Launcher-* > ../SHA256SUMS.txt
+          for f in Axel-Launcher-macOS.app.tar.gz Axel-Launcher-Windows.exe Axel-Launcher-Linux.AppImage \
+                   Axel-Launcher-Linux.deb Axel-Launcher-Linux.rpm; do
+            test -s "$f.sig" || { echo "Нет подписи $f.sig: проверьте секрет TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
+          done
+          sha256sum $(ls Axel-Launcher-* | grep -v '\.sig$') > ../SHA256SUMS.txt
           cd .. && cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
+
+      # latest.json — по нему лаунчер находит обновление и проверяет подпись. Версия — из
+      # Cargo.toml без «-d»: повторная сборка той же версии (-d.2) обновлением не считается.
+      - name: Файл автообновления latest.json
+        run: |
+          ver=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          # Что нового — раздел этой версии из CHANGELOG.md (без заголовка).
+          notes=$(awk -v v="$ver" '$0 ~ "^## " v "([ -]|$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md)
+          base="https://github.com/$REPO/releases/download/$TAG"
+          sig() { cat "files/$1.sig"; }
+          jq -n --arg v "$ver" --arg n "$notes" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg b "$base" \
+            --arg mac "$(sig Axel-Launcher-macOS.app.tar.gz)" --arg win "$(sig Axel-Launcher-Windows.exe)" \
+            --arg app "$(sig Axel-Launcher-Linux.AppImage)" --arg deb "$(sig Axel-Launcher-Linux.deb)" \
+            --arg rpm "$(sig Axel-Launcher-Linux.rpm)" '{
+              version: $v, notes: $n, pub_date: $d,
+              platforms: {
+                "darwin-aarch64": {signature: $mac, url: ($b + "/Axel-Launcher-macOS.app.tar.gz")},
+                "darwin-x86_64": {signature: $mac, url: ($b + "/Axel-Launcher-macOS.app.tar.gz")},
+                "windows-x86_64": {signature: $win, url: ($b + "/Axel-Launcher-Windows.exe")},
+                "windows-x86_64-nsis": {signature: $win, url: ($b + "/Axel-Launcher-Windows.exe")},
+                "linux-x86_64": {signature: $app, url: ($b + "/Axel-Launcher-Linux.AppImage")},
+                "linux-x86_64-appimage": {signature: $app, url: ($b + "/Axel-Launcher-Linux.AppImage")},
+                "linux-x86_64-deb": {signature: $deb, url: ($b + "/Axel-Launcher-Linux.deb")},
+                "linux-x86_64-rpm": {signature: $rpm, url: ($b + "/Axel-Launcher-Linux.rpm")}
+              }}' > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json --repo "$REPO" --clobber
+
+      # Всё на месте — публикуем сами (решение владельца 06.12.2026): релиз становится «Latest»,
+      # и лаунчеры игроков видят его как обновление.
+      - name: Опубликовать
+        run: gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
 
   # Если сборку отменили или она упала, пустой черновик не остаётся: иначе номера пропускались бы
   # и в списке висели бы черновики без файлов.
