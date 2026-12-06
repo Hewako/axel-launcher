@@ -2,9 +2,18 @@
 // конфликты клавиш, пресеты, импорт и экспорт раскладки.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, errText, gameOptions, metaOf, type Instance, type OptCategory, type OptionsView, type SharedPart } from "../api";
+import { api, errText, gameOptions, metaOf, type GraphicsSuggestion, type HardwareTier, type Instance, type OptCategory, type OptionsView, type SharedPart } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
 import { t } from "../i18n";
+
+const TIER_WORD: Record<HardwareTier, string> = { low: t("лёгкие"), medium: t("средние"), high: t("высокие") };
+/** Итог подбора графики: под что подобрано и сколько значений изменится. */
+function fitText(s: GraphicsSuggestion): string {
+  const who = [s.gpu, s.memory_mb ? t("{0} ГБ памяти", Math.round(s.memory_mb / 1024)) : ""].filter(Boolean).join(", ");
+  const n = Object.keys(s.changes).length;
+  const head = who ? t("Подобраны {0} настройки ({1}).", TIER_WORD[s.tier], who) : t("Подобраны {0} настройки.", TIER_WORD[s.tier]);
+  return `${head} ${n ? t("Изменится значений: {0}, сохраните, если подходит.", n) : t("Сейчас уже стоят такие.")}`;
+}
 
 type Num = { key: string; label: string; min: number; max: number; step: number; show: (v: number) => string };
 const GRAPHICS: Num[] = [
@@ -111,8 +120,10 @@ export function OptionsTab({ inst, running, onChanged }: { inst: Instance; runni
   const [naming, setNaming] = useState<OptCategory | null>(null);
   const [presetName, setPresetName] = useState("");
   const [filter, setFilter] = useState("");
+  const [fit, setFit] = useState<GraphicsSuggestion | null>(null);
+  const [fitting, setFitting] = useState(false);
 
-  const load = useCallback(() => { gameOptions.view(inst.id).then((v) => { setView(v); setDraft({}); }).catch(() => setView(null)); }, [inst.id]);
+  const load = useCallback(() => { gameOptions.view(inst.id).then((v) => { setView(v); setDraft({}); setFit(null); }).catch(() => setView(null)); }, [inst.id]);
   useEffect(load, [load]);
   const values = useMemo(() => ({ ...Object.fromEntries(view?.entries ?? []), ...draft }), [view, draft]);
   const set = (k: string, v: string) => setDraft((d) => ({ ...d, [k]: v }));
@@ -134,12 +145,22 @@ export function OptionsTab({ inst, running, onChanged }: { inst: Instance; runni
     try { await f(); load(); if (ok) await dialog.alert(t("Готово"), ok); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
   };
   const dirty = Object.keys(draft).length > 0;
+  const fitGraphics = async () => {
+    setFitting(true);
+    try {
+      const s = await gameOptions.suggest(inst.id);
+      setFit(s);
+      setDraft((d) => ({ ...d, ...s.changes }));
+    } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    setFitting(false);
+  };
   const keys = Object.entries(values).filter(([k]) => k.startsWith("key_")).sort(([a], [b]) => a.localeCompare(b));
   const conflictKeys = new Set(Object.entries(keys.reduce<Record<string, number>>((m, [, v]) => (v.endsWith(".unknown") ? m : { ...m, [v]: (m[v] ?? 0) + 1 }), {})).filter(([, n]) => n > 1).map(([k]) => k));
   const sounds = Object.keys(values).filter((k) => k.startsWith("soundCategory_"));
   const presets = (c: OptCategory) => view.presets.filter((p) => p.category === c);
   const PresetBar = ({ c }: { c: OptCategory }) => (
     <div className="row small" style={{ marginBottom: 8 }}>
+      {c === "graphics" && <button className="btn" disabled={running || fitting} onClick={fitGraphics}>{fitting ? <span className="spinner" /> : null}{t("Подобрать под компьютер")}</button>}
       {presets(c).length > 0 && (
         <select className="field auto mini" aria-label={t("Применить пресет")} value="" disabled={running || dirty}
           onChange={(e) => e.target.value && act(() => gameOptions.applyPreset(inst.id, e.target.value), t("Пресет применён. Перед этим сохранён снимок, вернуть можно на вкладке «Откат»."))}>
@@ -164,12 +185,13 @@ export function OptionsTab({ inst, running, onChanged }: { inst: Instance; runni
       )}
       <div className="row" style={{ marginBottom: 12 }}>
         <button className="btn pri" disabled={!dirty || running} onClick={() => act(() => gameOptions.set(inst.id, draft))}>{t("Сохранить изменения")}</button>
-        <button className="btn" disabled={!dirty} onClick={() => setDraft({})}>{t("Отменить")}</button>
+        <button className="btn" disabled={!dirty} onClick={() => { setDraft({}); setFit(null); }}>{t("Отменить")}</button>
         <span className="muted small">{t("Перед сохранением делается снимок, вернуть можно на вкладке «Откат».")}</span>
       </div>
 
       <h2 className="subhead">{t("Графика")}</h2>
       <PresetBar c="graphics" />
+      {fit && <p className="muted small" style={{ margin: "0 0 8px" }}>{fitText(fit)}</p>}
       <div className="card">
         {GRAPHICS.filter((g) => values[g.key] !== undefined).map((g) => {
           const v = Number(values[g.key]);

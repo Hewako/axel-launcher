@@ -51,7 +51,7 @@ mockIPC((cmd, args) => {
         { file_name: "Fresh Animations.zip", description: "Живые анимации мобов", size: 2_100_000, is_dir: false, enabled: true, formats: [70, 75], compatible: true },
         { file_name: "Old Pack.zip", description: "Для 1.20", size: 800_000, is_dir: false, enabled: false, formats: [15, 15], compatible: false },
       ] }
-      : { shader_loader: true, packs: [
+      : { shader_loader: true, weak_gpu: params.has("weak"), new_gl: ["BSL.zip"], packs: [
         { file_name: "ComplementaryReimagined.zip", description: "", size: 1_200_000, is_dir: false, enabled: true },
         { file_name: "BSL.zip", description: "", size: 900_000, is_dir: false, enabled: false },
       ] };
@@ -62,6 +62,7 @@ mockIPC((cmd, args) => {
     case "config_history": return [{ at: Date.now() - 3600_000, size: 830 }];
     case "config_preview": return { diff: [{ kind: "=", text: "{" }, { kind: "-", text: "  \"fps\": 60" }, { kind: "+", text: "  \"fps\": 144" }, { kind: "=", text: "}" }] };
     case "memory_advice": return Number(a.maxMb) > 12_000 ? ["Отдано 14 из 16 ГБ памяти компьютера — системе и браузеру может не хватить, игра начнёт тормозить"] : [];
+    case "graphics_suggest": return { tier: "medium", gpu: "Apple M4", memory_mb: 16384, changes: { renderDistance: "12", entityShadows: "true" } };
     case "options_view": return {
       entries: [["version", "4671"], ["renderDistance", "12"], ["simulationDistance", "8"], ["maxFps", "120"], ["fov", "0.25"], ["gamma", "0.5"], ["guiScale", "0"], ["enableVsync", "true"], ["fullscreen", "false"],
         ["soundCategory_master", "1.0"], ["soundCategory_music", "0.3"], ["key_key.jump", "key.keyboard.space"], ["key_key.drop", "key.keyboard.q"], ["key_key.sprint", "key.keyboard.q"], ["key_key.attack", "key.mouse.left"]],

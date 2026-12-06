@@ -120,9 +120,12 @@ export const configs = {
 };
 
 export type OptCategory = "graphics" | "sound" | "controls";
+export type HardwareTier = "low" | "medium" | "high";
+export interface GraphicsSuggestion { tier: HardwareTier; gpu?: string; memory_mb?: number; changes: Record<string, string> }
 export interface OptionsView { entries: [string, string][]; conflicts: { key: string; actions: string[] }[]; presets: { name: string; category: OptCategory; count: number }[] }
 export const gameOptions = {
   view: (id: string) => invoke<OptionsView>("options_view", { id }),
+  suggest: (id: string) => invoke<GraphicsSuggestion>("graphics_suggest", { id }),
   set: (id: string, changes: Record<string, string>) => invoke<void>("options_set", { id, changes }),
   savePreset: (id: string, name: string, category: OptCategory) => invoke<{ name: string }>("options_preset_save", { id, name, category }),
   applyPreset: (id: string, name: string) => invoke<void>("options_preset_apply", { id, name }),
@@ -270,7 +273,7 @@ export const api = {
   diskUsage: (id: string) => invoke<{ parts: { label: string; size: number }[]; total: number }>("disk_usage", { id }),
   copyBetween: (from: string, to: string, items: string[]) => invoke<void>("copy_between", { from, to, items }),
   moveGameDir: (id: string, target: string | null) => invoke<string>("move_game_dir", { id, target }),
-  resources: (id: string, kind: ResKind, world?: string) => invoke<{ packs: PackInfo[]; game_format?: number; shader_loader: boolean }>("resources_list", { id, kind, world: world ?? null }),
+  resources: (id: string, kind: ResKind, world?: string) => invoke<{ packs: PackInfo[]; game_format?: number; shader_loader: boolean; weak_gpu?: boolean; new_gl?: string[] }>("resources_list", { id, kind, world: world ?? null }),
   setResourcePacks: (id: string, enabled: string[]) => invoke<void>("resources_set_enabled", { id, enabled }),
   setShader: (id: string, shader: string | null) => invoke<void>("shader_set", { id, shader }),
   removeResource: (id: string, kind: ResKind, file: string, world?: string) => invoke<void>("resource_remove", { id, kind, file, world: world ?? null }),

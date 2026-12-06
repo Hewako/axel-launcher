@@ -6,7 +6,7 @@ import { CatalogDialog } from "./ModsTab";
 import type { CatalogKind } from "./Catalog";
 import { t } from "../i18n";
 
-type View = { packs: PackInfo[]; game_format?: number; shader_loader: boolean };
+type View = { packs: PackInfo[]; game_format?: number; shader_loader: boolean; weak_gpu?: boolean; new_gl?: string[] };
 
 function PackRow({ p, children }: { p: PackInfo; children: React.ReactNode }) {
   return (
@@ -116,12 +116,17 @@ export function ResourcesTab({ inst, running, onCatalog }: { inst: Instance; run
           <span>{t("Шейдеры работают только с модом Iris (Fabric, Quilt) или Oculus (NeoForge).")} {inst.loader === "vanilla" ? t("В сборке без загрузчика модов шейдеры не запустятся.") : t("Установите Iris на вкладке «Моды».")}</span>
         </div>
       )}
+      {shaders?.weak_gpu && shaders.packs.length > 0 && (
+        <div className="alert warn">
+          <span>{t("Видеокарта этого компьютера слабая для шейдеров: игра может идти рывками. Если так, выключите шейдер или выберите полегче.")}</span>
+        </div>
+      )}
       {shaders === null ? <p className="muted"><span className="spinner" /> {t("Загружаем…")}</p> : shaders.packs.length === 0 ? (
         <p className="muted">{t("Шейдеров нет.")}</p>
       ) : (
         <div className="rlist">
           {shaders.packs.map((p) => (
-            <PackRow key={p.file_name} p={{ ...p, description: p.enabled ? t("Сейчас включён") : "" }}>
+            <PackRow key={p.file_name} p={{ ...p, description: [p.enabled ? t("Сейчас включён") : "", shaders.new_gl?.includes(p.file_name) ? t("На Mac может не запуститься: шейдеру нужен OpenGL 4.3, а macOS поддерживает только 4.1") : ""].filter(Boolean).join(" · ") }}>
               {!p.enabled && <button className="btn link small" disabled={running} onClick={() => remove("shader", p)}>{t("Убрать")}</button>}
               <Switch on={p.enabled} disabled={running} name={p.file_name} onChange={() => act(() => api.setShader(inst.id, p.enabled ? null : p.file_name))} />
             </PackRow>

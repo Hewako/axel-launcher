@@ -1951,6 +1951,10 @@ struct ResourcesView {
     game_format: Option<i64>,
     /// Установлен Iris или Oculus — без них шейдеры не работают.
     shader_loader: bool,
+    /// Видеокарта слабая для шейдеров (только для вида «шейдеры»).
+    weak_gpu: bool,
+    /// Шейдеры, которым нужен OpenGL новее 4.1: на macOS могут не запуститься.
+    new_gl: Vec<String>,
 }
 
 /// Форматы ресурспаков и датапаков игры (из скачанного клиента); `None` — ещё не скачан.
@@ -1997,10 +2001,24 @@ fn resources_list(
         .unwrap_or_default()
         .iter()
         .any(|f| f.enabled && f.mods.iter().any(|m| m.id == "iris" || m.id == "oculus"));
+    let packs = axel_core::resources::list(&base, kind, game_format);
+    let shaders = kind == axel_core::resources::Kind::Shader;
+    let new_gl = if shaders && cfg!(target_os = "macos") {
+        let dir = game.join(kind.folder());
+        packs
+            .iter()
+            .filter(|p| axel_core::hardware::shader_needs_new_gl(&dir.join(&p.file_name)))
+            .map(|p| p.file_name.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(ResourcesView {
-        packs: axel_core::resources::list(&base, kind, game_format),
+        packs,
         game_format,
         shader_loader,
+        weak_gpu: shaders && axel_core::hardware::detect().tier == axel_core::hardware::Tier::Low,
+        new_gl,
     })
 }
 
@@ -2388,6 +2406,35 @@ fn options_view(state: State<AppState>, id: String) -> CmdResult<OptionsView> {
         presets: axel_core::options::list_presets(&presets_dir(&state)),
         entries,
     })
+}
+
+#[derive(Serialize)]
+struct GraphicsSuggestion {
+    tier: axel_core::hardware::Tier,
+    gpu: Option<String>,
+    memory_mb: Option<u64>,
+    /// Что поменять в options.txt; пусто — уже подходит.
+    changes: std::collections::BTreeMap<String, String>,
+}
+
+/// Графика под этот компьютер. Ничего не записывает: значения ложатся в черновик вкладки.
+#[tauri::command]
+async fn graphics_suggest(state: State<'_, AppState>, id: String) -> CmdResult<GraphicsSuggestion> {
+    let game = InstanceStore::new(state.data.clone())
+        .game_dir(&id)
+        .map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let hw = axel_core::hardware::detect();
+        let entries = axel_core::options::read(&game).map_err(err)?;
+        Ok(GraphicsSuggestion {
+            tier: hw.tier,
+            gpu: hw.gpu.as_ref().map(|g| g.name.clone()),
+            memory_mb: hw.memory_mb,
+            changes: axel_core::hardware::graphics_for(hw.tier, &entries),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Записать настройки игры; перед этим — снимок (в него входит options.txt).
@@ -3325,6 +3372,10 @@ pub fn run() {
             }
             // Миры и скриншоты сборок — вне папок сборок (переносит и старые, см. worlds::ensure_store).
             InstanceStore::new(data.clone()).ensure_stores();
+            // Видеокарта определяется заранее: вкладка шейдеров спрашивает её без ожидания.
+            std::thread::spawn(|| {
+                axel_core::hardware::detect();
+            });
             // История: записать сборки, изменённые, пока лаунчер был закрыт (в фоне).
             let d = data.clone();
             std::thread::spawn(move || {
@@ -3541,6 +3592,7 @@ pub fn run() {
             files_saved,
             cache_clean,
             options_view,
+            graphics_suggest,
             options_set,
             options_preset_save,
             options_preset_apply,
