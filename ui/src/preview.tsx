@@ -85,6 +85,7 @@ mockIPC((cmd, args) => {
     case "room_copy": return { instance: instances[0], missing: [], blocked: [] };
     case "room_join": return String(a.code).toUpperCase().replace(/-/g, "");
     case "room_changes": return instances.find((i) => i.id === a.instance)?.shared_from?.room === a.code ? { added: 3, removed: 1, order: true } : null;
+    case "room_diagnose": return new Promise((ok) => setTimeout(() => ok({ lan: ["192.168.1.34"], vpn: ["utun4"], port: true, catalog: true, relay: false, windows: false }), 600));
     case "room_update": return { instance: instances[0], missing: [], blocked: [] };
     case "room_leave": return null;
     case "server_tags": return { "mc.example.org": ["друзья", "выживание"] };
