@@ -2,8 +2,9 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { HistoryMap } from "../ui/HistoryMap";
 import { pressable } from "../ui/common";
-import { errText, relTime, sizeText, snapshots, type Instance, type JournalEntry, type SnapshotDiff, type SnapshotInfo, type WorldBackup, type WorldInfo, type ForeignWorld } from "../api";
+import { errText, relTime, sizeText, snapshots, worldShare, type SharedWorld, type Instance, type JournalEntry, type SnapshotDiff, type SnapshotInfo, type WorldBackup, type WorldInfo, type ForeignWorld } from "../api";
 import { useDialog } from "../ui/Dialog";
+import { ReceiveWorld, SharedCode } from "../ui/WorldShare";
 import { Icon } from "../ui/icons";
 import { t, tc } from "../i18n";
 
@@ -82,11 +83,14 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
   const [foreign, setForeign] = useState<ForeignWorld[]>([]);
   const [open, setOpen] = useState("");
   const [busy, setBusy] = useState("");
+  const [shares, setShares] = useState<SharedWorld[]>([]);
+  const [receiving, setReceiving] = useState(false);
 
   const load = useCallback(() => {
     snapshots.list(inst.id).then(setList).catch(() => setList([]));
     snapshots.worlds(inst.id).then(setWorlds).catch(() => setWorlds([]));
     snapshots.foreignWorlds(inst.id).then(setForeign).catch(() => setForeign([]));
+    worldShare.list().then((l) => setShares(l.filter((s) => s.id === inst.id))).catch(() => setShares([]));
   }, [inst.id]);
   useEffect(load, [load]);
 
@@ -217,10 +221,20 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
         <HistoryMap id={inst.id} alive onRestored={onOpenBuild} />
       </section>
       <section className="card">
-        <h2>{t("Миры и их бэкапы")}</h2>
+        <div className="row">
+          <h2 className="grow">{t("Миры и их бэкапы")}</h2>
+          {!receiving && <button className="btn" onClick={() => setReceiving(true)}>{t("Принять мир по коду")}</button>}
+        </div>
         <p className="muted small" style={{ margin: "0 0 10px" }}>
           {t("Axel' сам делает бэкап последнего мира, если моды менялись после прошлой игры, и перед удалением мода, который добавляет блоки или измерения. Хранятся 5 последних бэкапов каждого мира.")}
         </p>
+        {receiving && (
+          <ReceiveWorld inst={inst} running={running} onClose={() => setReceiving(false)} onDone={async (folder, offer) => {
+            setReceiving(false);
+            load();
+            await dialog.alert(t("Мир принят"), t("«{0}» теперь в этой сборке (папка {1}). Бэкап уже сделан.", offer.name || offer.folder, folder));
+          }} />
+        )}
         {worlds.length === 0 ? <p className="muted" style={{ margin: 0 }}>{t("Миров в сборке пока нет.")}</p> : (
           <div className="worlds">
             {worlds.map((w) => (
@@ -239,12 +253,20 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
                         {t("Бэкапы (")}{w.backups.length})
                       </button>
                     )}
+                    {!shares.some((s) => s.folder === w.folder) && (
+                      <button className="btn" disabled={running || busy !== ""} onClick={() => act(`s${w.folder}`, () => worldShare.start(inst.id, w.folder), t("Не удалось поделиться миром"))}>
+                        {busy === `s${w.folder}` ? t("Упаковываем…") : t("Поделиться")}
+                      </button>
+                    )}
                     <button className="btn" disabled={running || busy !== ""} onClick={() => act(`w${w.folder}`, async () => {
                       const b = await snapshots.backupWorld(inst.id, w.folder);
                       await dialog.alert(t("Бэкап готов"), `${w.name}: ${sizeText(b.size)}.`);
                     }, t("Бэкап не создан"))}>{busy === `w${w.folder}` ? t("Сохраняем…") : t("Сделать бэкап")}</button>
                   </div>
                 </div>
+                {shares.filter((s) => s.folder === w.folder).map((s) => (
+                  <SharedCode key={s.code} s={s} onStop={() => { worldShare.stop(inst.id, w.folder).finally(load); }} />
+                ))}
                 {open === w.folder && w.backups.map((b) => (
                   <div className="world sub" key={b.file}>
                     <div className="grow"><b>{when(b.created_at)}</b><div className="muted small">{sizeText(b.size)} · {relTime(b.created_at)}</div></div>

@@ -25,6 +25,8 @@ struct AppState {
     history_pending: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Узел друзей (1.1.1): поднимается в фоне при запуске, без интернета — `None`.
     friends: Arc<Mutex<Option<Arc<axel_core::friends::Node>>>>,
+    /// Миры, которыми сейчас делятся по коду (1.1.2): ключ — `<сборка>/<папка мира>`.
+    world_shares: Mutex<std::collections::HashMap<String, axel_core::worldshare::Sharing>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -1426,6 +1428,145 @@ fn world_backup(
     .map_err(err)
 }
 
+/// Мир, которым делятся по коду.
+#[derive(Serialize)]
+struct SharedWorld {
+    id: String,
+    folder: String,
+    code: String,
+    offer: axel_core::worldshare::WorldOffer,
+}
+
+fn share_key(id: &str, folder: &str) -> String {
+    format!("{id}/{folder}")
+}
+
+/// Начать делиться миром по коду. Уже делимся — тот же код.
+#[tauri::command]
+async fn world_share_start(
+    state: State<'_, AppState>,
+    id: String,
+    folder: String,
+) -> CmdResult<SharedWorld> {
+    let key = share_key(&id, &folder);
+    if let Some(s) = state.world_shares.lock().unwrap().get(&key) {
+        return Ok(SharedWorld {
+            id,
+            folder,
+            code: s.code.clone(),
+            offer: s.offer.clone(),
+        });
+    }
+    let game = InstanceStore::new(state.data.clone())
+        .game_dir(&id)
+        .map_err(err)?;
+    let sharing = axel_core::worldshare::share(&state.data, &game, &folder)
+        .await
+        .map_err(err)?;
+    let out = SharedWorld {
+        id,
+        folder,
+        code: sharing.code.clone(),
+        offer: sharing.offer.clone(),
+    };
+    state.world_shares.lock().unwrap().insert(key, sharing);
+    Ok(out)
+}
+
+#[tauri::command]
+fn world_share_stop(state: State<AppState>, id: String, folder: String) {
+    state
+        .world_shares
+        .lock()
+        .unwrap()
+        .remove(&share_key(&id, &folder));
+}
+
+#[tauri::command]
+fn world_shares(state: State<AppState>) -> Vec<SharedWorld> {
+    state
+        .world_shares
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(k, s)| {
+            let (id, folder) = k.split_once('/')?;
+            Some(SharedWorld {
+                id: id.into(),
+                folder: folder.into(),
+                code: s.code.clone(),
+                offer: s.offer.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Что за мир по этому коду.
+#[tauri::command]
+async fn world_peek(code: String) -> CmdResult<axel_core::worldshare::WorldOffer> {
+    axel_core::worldshare::peek(&code).await.map_err(err)
+}
+
+#[derive(Clone, Serialize)]
+struct WorldProgress {
+    got: u64,
+    total: u64,
+}
+
+/// Принять мир по коду в сборку `id`. Ход скачивания — событием «world-receive».
+#[tauri::command]
+async fn world_receive(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    code: String,
+    id: String,
+    label: String,
+) -> CmdResult<String> {
+    if state.registry.is_running(&id) {
+        return Err("Сначала закройте игру в этой сборке".into());
+    }
+    // Подпись идёт в имя папки: «Мир (копия)».
+    let label: String = label
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ')
+        .take(24)
+        .collect();
+    let label = if label.trim().is_empty() {
+        "copy".to_string()
+    } else {
+        label
+    };
+    let store = InstanceStore::new(state.data.clone());
+    let inst = store.get(&id).map_err(err)?;
+    let game = store.game_dir(&id).map_err(err)?;
+    axel_core::worlds::ensure_store(
+        &state.data,
+        &id,
+        &game,
+        inst.external_game_dir.is_some(),
+        &inst.name,
+    );
+    let last = std::sync::atomic::AtomicU64::new(0);
+    let progress = move |got: u64, total: u64| {
+        // Не чаще, чем на каждый мегабайт, и обязательно в конце.
+        let prev = last.load(std::sync::atomic::Ordering::Relaxed);
+        if got == total || got - prev >= 1 << 20 {
+            last.store(got, std::sync::atomic::Ordering::Relaxed);
+            let _ = app.emit("world-receive", WorldProgress { got, total });
+        }
+    };
+    axel_core::worldshare::receive(
+        &state.data,
+        &code,
+        &game,
+        &axel_core::worlds::backups_dir(&state.data, &id),
+        &label,
+        &progress,
+    )
+    .await
+    .map_err(err)
+}
+
 #[tauri::command]
 fn world_restore(state: State<AppState>, id: String, file: String) -> CmdResult<String> {
     if state.registry.is_running(&id) {
@@ -2771,6 +2912,7 @@ pub fn run() {
                 room: Mutex::new(None),
                 history_pending: Arc::default(),
                 friends: Arc::default(),
+                world_shares: Mutex::default(),
             });
             start_friends(app.handle());
             Ok(())
@@ -2859,6 +3001,11 @@ pub fn run() {
             world_adopt,
             world_backup,
             world_restore,
+            world_share_start,
+            world_share_stop,
+            world_shares,
+            world_peek,
+            world_receive,
             clone_instance,
             disk_usage,
             copy_between,

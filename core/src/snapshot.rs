@@ -320,9 +320,41 @@ pub struct WorldBackup {
     pub created_at: u64,
 }
 
+/// Упаковать папку мира `src` в zip `out`: все записи — под `<world>/`, без `session.lock`
+/// (его держит запущенная игра, и для копии он не нужен).
+pub(crate) fn zip_world(src: &Path, world: &str, out: &Path) -> Result<()> {
+    use std::io::Write;
+    let f = std::fs::File::create(out).at(out)?;
+    let mut zip = zip::ZipWriter::new(f);
+    let opts: zip::write::SimpleFileOptions = Default::default();
+    let mut stack = vec![src.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).at(&dir)?.flatten() {
+            let p = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(p);
+            } else if ft.is_file() {
+                if p.file_name().is_some_and(|n| n == "session.lock") {
+                    continue;
+                }
+                let rel = p
+                    .strip_prefix(src)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                zip.start_file(format!("{world}/{rel}"), opts)
+                    .map_err(|e| Error::invalid(e.to_string()))?;
+                zip.write_all(&std::fs::read(&p).at(&p)?).at(out)?;
+            }
+        }
+    }
+    zip.finish().map_err(|e| Error::invalid(e.to_string()))?;
+    Ok(())
+}
+
 /// Бэкап мира в zip: `backups/<профиль>/<мир>-<время>.zip`. Хранится KEEP_WORLD_BACKUPS последних.
 pub fn backup_world(game_dir: &Path, backups_dir: &Path, world: &str) -> Result<WorldBackup> {
-    use std::io::Write;
     if !crate::paths::is_plain_file_name(world) {
         return Err(Error::invalid("Недопустимое имя мира"));
     }
@@ -334,33 +366,9 @@ pub fn backup_world(game_dir: &Path, backups_dir: &Path, world: &str) -> Result<
     let created_at = now();
     let file = backups_dir.join(format!("{world}-{created_at}.zip"));
     let tmp = crate::paths::unique_sibling(&file, "part");
-    {
-        let f = std::fs::File::create(&tmp).at(&tmp)?;
-        let mut zip = zip::ZipWriter::new(f);
-        let opts: zip::write::SimpleFileOptions = Default::default();
-        let mut stack = vec![src.clone()];
-        while let Some(dir) = stack.pop() {
-            for e in std::fs::read_dir(&dir).at(&dir)?.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.is_file() {
-                    // session.lock занят запущенной игрой и не нужен для восстановления.
-                    if p.file_name().is_some_and(|n| n == "session.lock") {
-                        continue;
-                    }
-                    let rel = p
-                        .strip_prefix(&src)
-                        .unwrap_or(&p)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    zip.start_file(format!("{world}/{rel}"), opts)
-                        .map_err(|e| Error::invalid(e.to_string()))?;
-                    zip.write_all(&std::fs::read(&p).at(&p)?).at(&tmp)?;
-                }
-            }
-        }
-        zip.finish().map_err(|e| Error::invalid(e.to_string()))?;
+    if let Err(e) = zip_world(&src, world, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
     std::fs::rename(&tmp, &file).at(&file)?;
     // Ротация бэкапов этого мира.

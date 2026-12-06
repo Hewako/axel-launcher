@@ -423,6 +423,17 @@ export const snapshots = {
   restoreWorld: (id: string, file: string) => invoke<string>("world_restore", { id, file }),
 };
 
+/** Мир по коду (1.1.2): что получатель видит до «Принять». */
+export interface WorldOffer { folder: string; name: string; version_name?: string | null; data_version?: number | null; size: number; sha256: string }
+export interface SharedWorld { id: string; folder: string; code: string; offer: WorldOffer }
+export const worldShare = {
+  start: (id: string, folder: string) => invoke<SharedWorld>("world_share_start", { id, folder }),
+  stop: (id: string, folder: string) => invoke<void>("world_share_stop", { id, folder }),
+  list: () => invoke<SharedWorld[]>("world_shares"),
+  peek: (code: string) => invoke<WorldOffer>("world_peek", { code }),
+  receive: (id: string, code: string, label: string) => invoke<string>("world_receive", { id, code, label }),
+};
+
 export interface PackPreview { name: string; version: string; game: string; loader: string; optional: string[]; mods: string[]; size: number; free?: number | null; memory_mb: number; memory_set?: number | null }
 export const importer = {
   sources: () => invoke<{ prism: [string, string][]; official?: string }>("import_sources"),

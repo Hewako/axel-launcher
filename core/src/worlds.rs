@@ -216,7 +216,7 @@ pub fn restore(game_dir: &Path, backups_dir: &Path, backup_file: &Path) -> Resul
     Ok(world)
 }
 
-fn unpack_world(
+pub(crate) fn unpack_world(
     zip: &mut zip::ZipArchive<std::fs::File>,
     world: &str,
     staging: &Path,
@@ -236,9 +236,11 @@ fn unpack_world(
         if let Some(p) = target.parent() {
             std::fs::create_dir_all(p).at(p)?;
         }
-        let mut buf = Vec::new();
-        e.read_to_end(&mut buf).at(backup_file)?;
-        std::fs::write(&target, buf).at(&target)?;
+        // Не больше заявленного размера: запись не раздуется сверх того, что учли при проверке места.
+        // Потоком, а не целиком в память: запись в чужом архиве может быть огромной.
+        let size = e.size();
+        let mut out = std::fs::File::create(&target).at(&target)?;
+        std::io::copy(&mut (&mut e).take(size), &mut out).at(backup_file)?;
     }
     Ok(())
 }
@@ -598,7 +600,7 @@ fn move_into_store(dir: &Path, store: &Path, label: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::nbt::Tag;
     use std::collections::BTreeMap;

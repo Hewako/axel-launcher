@@ -42,6 +42,7 @@ pub mod snapshot;
 pub mod trash;
 pub mod updates;
 pub mod worlds;
+pub mod worldshare;
 
 pub use error::{Error, Result};
 pub use net::USER_AGENT;

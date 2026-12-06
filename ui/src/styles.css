@@ -668,6 +668,9 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .kv dd.warn-text { color: var(--warn); }
 
 /* Игроки в комнате (1.1.1) */
+.receive { display: grid; gap: 8px; margin: 0 0 12px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.receive form { align-items: flex-end; gap: 8px; }
+.receive label { display: grid; gap: 4px; }
 .room-players { display: grid; gap: 6px; margin: 4px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .room-players h3 { margin: 0; font-weight: 500; }
 .room-players .row { align-items: center; gap: 8px; min-height: 32px; }

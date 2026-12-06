@@ -33,6 +33,8 @@ if (clicks.length) {
 }
 const withAccount = params.get("account") !== "none";
 
+// Миры, которыми «делятся» в предпросмотре.
+let shared: { id: unknown; folder: unknown; code: string; offer: object }[] = [];
 mockIPC((cmd, args) => {
   const a = args as Record<string, unknown>;
   switch (cmd) {
@@ -95,6 +97,11 @@ mockIPC((cmd, args) => {
       { key: "k2", online: false, playing: null, server: null, known_server: null }];
     case "friends_add": return { key: "k9", uid: "QQQQQ2WWWW3EEEE", nick: "Friend", at: 0 };
     case "friends_accept": case "friends_decline": case "friends_remove": case "friends_invite": return null;
+    case "world_shares": return shared;
+    case "world_share_start": { const s = { id: a.id, folder: a.folder, code: "K7M2QX4WBN8T", offer: { folder: a.folder, name: "Новый мир", version_name: "1.21.1", size: 48_000_000, sha256: "a".repeat(64) } }; shared = [...shared, s]; return s; }
+    case "world_share_stop": shared = shared.filter((s) => s.folder !== a.folder); return null;
+    case "world_peek": return { folder: "Остров", name: "Остров с другом", version_name: "1.20.1", size: 182_000_000, sha256: "b".repeat(64) };
+    case "world_receive": return new Promise((r) => setTimeout(() => r("Остров"), 800));
     case "room_meet": return { key: "k5", uid: "PLMKO2NJIB3HUVG", nick: "Notch_fan", at: 0 };
     case "room_diagnose": return new Promise((ok) => setTimeout(() => ok({ lan: ["192.168.1.34"], vpn: ["utun4"], port: true, catalog: true, relay: false, windows: false }), 600));
     case "room_update": return { instance: instances[0], missing: [], blocked: [] };

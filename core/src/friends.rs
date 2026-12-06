@@ -626,7 +626,7 @@ impl Node {
 
 /// Соединиться с узлом. Свежий адрес появляется в каталоге не сразу, поэтому «адрес не найден»
 /// повторяем каждые 2 с; общий предел ставит вызывающий (`WAIT`).
-async fn connect(
+pub(crate) async fn connect(
     ep: &iroh::Endpoint,
     to: PublicKey,
     alpn: &[u8],
