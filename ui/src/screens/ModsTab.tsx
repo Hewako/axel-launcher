@@ -342,7 +342,7 @@ function RussifyDialog({ inst, mod, onClose, onInstalled }: {
       {hits === null && <p className="muted small" role="status"><span className="spinner" /> {t("Ищем готовый перевод на Modrinth…")}</p>}
       {hits?.length === 0 && <p className="small">{t("Готового русификатора для Minecraft {0} не нашлось.", inst.game_version)}</p>}
       {hits && hits.length > 0 && <>
-        <p className="muted small">{t("Перевод ставится ресурспаком и сразу включается. Выключить его можно на вкладке «Ресурспаки».")}</p>
+        <p className="muted small">{t("Перевод ставится ресурспаком и сразу включается. Выключить его можно в «Моды → Ресурсы и конфиги».")}</p>
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 12 }}>
           {hits.map((h) => (
             <li key={h.project_id} className="row" style={{ justifyContent: "space-between", gap: 12 }}>
@@ -353,7 +353,7 @@ function RussifyDialog({ inst, mod, onClose, onInstalled }: {
         </ul>
       </>}
       {machine && phase === "idle" && (
-        <p className="small">{t("Можно перевести мод машинным переводом прямо на этом компьютере, без интернета. Это машинный перевод: возможны ошибки и корявые фразы. Перевод ляжет отдельным ресурспаком «{0}», его можно выключить на вкладке «Ресурспаки».", "Axel' машинный перевод")}</p>
+        <p className="small">{t("Мод можно перевести прямо на этом компьютере, без интернета. Перевод машинный, так что встретятся ошибки и корявые фразы. Он ляжет отдельным ресурспаком «{0}», выключить его можно в «Моды → Ресурсы и конфиги».", "Axel' машинный перевод")}</p>
       )}
       {machine && phase === "confirm" && (
         <div className="alert"><span>{t("Для перевода один раз скачается переводчик: {0} (модель Hy-MT2 и программа llama.cpp). Дальше он работает без интернета. Скачать?", sizeText(status!.download_bytes))}</span></div>
