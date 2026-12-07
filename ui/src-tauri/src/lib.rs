@@ -604,6 +604,10 @@ fn update_instance(
         {
             return Err("Цвет нужен в виде #RRGGBB".into());
         }
+        if let Some(c) = &m.cover {
+            axel_core::cover::check_choice(c).map_err(err)?;
+        }
+        inst.cover = m.cover;
         inst.favorite = m.favorite;
         inst.own_options = m.own_options;
         inst.archived = m.archived;
@@ -618,6 +622,8 @@ struct ProfileMeta {
     group: Option<String>,
     description: Option<String>,
     color: Option<String>,
+    #[serde(default)]
+    cover: Option<String>,
     favorite: bool,
     archived: bool,
     #[serde(default)]
@@ -703,6 +709,58 @@ async fn migrate_apply(
     axel_core::instance::migrate::apply(&store, &id, plan, &name, &disable, worlds, &Cancel::new())
         .await
         .map_err(err)
+}
+
+/// Картинки значков всех сборок (data URL); сборки без картинки в ответе нет.
+#[tauri::command]
+async fn instance_covers(
+    state: State<'_, AppState>,
+) -> CmdResult<std::collections::HashMap<String, String>> {
+    let store = InstanceStore::new(state.data.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (list, _) = store.list().map_err(err)?;
+        Ok(list
+            .iter()
+            .filter_map(|i| Some((i.id.clone(), axel_core::cover::thumbnail(&store, i)?)))
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Скриншоты сборки для выбора картинки значка, новые первыми.
+#[tauri::command]
+fn instance_shots(state: State<AppState>, id: String) -> CmdResult<Vec<String>> {
+    axel_core::cover::shots(&InstanceStore::new(state.data.clone()), &id).map_err(err)
+}
+
+#[tauri::command]
+async fn instance_shot_preview(
+    state: State<'_, AppState>,
+    id: String,
+    file: String,
+) -> CmdResult<String> {
+    let store = InstanceStore::new(state.data.clone());
+    tauri::async_runtime::spawn_blocking(move || axel_core::cover::shot_preview(&store, &id, &file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
+/// Своя картинка значка из файла, выбранного игроком.
+#[tauri::command]
+async fn instance_set_cover_file(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<Instance> {
+    let store = InstanceStore::new(state.data.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        axel_core::cover::set_custom(&store, &id, std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
 }
 
 #[tauri::command]
@@ -3676,6 +3734,10 @@ pub fn run() {
             server_tags,
             server_set_tags,
             account_skin,
+            instance_covers,
+            instance_shots,
+            instance_shot_preview,
+            instance_set_cover_file,
             launcher_update,
             bisect_status,
             bisect_step,

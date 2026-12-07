@@ -5,6 +5,7 @@ import { Modal, useDialog } from "./Dialog";
 import { t } from "../i18n";
 import { Icon } from "./icons";
 import { MOD } from "../keys";
+import { useCover } from "../covers";
 
 // Цвета значков сборок без выбранного цвета: спокойные, белая буква читается на каждом.
 const ICONS = ["#3f7d4e", "#3a6fb0", "#6d52c2", "#a8532f", "#2f7f76", "#7a6234", "#55606e"];
@@ -35,13 +36,16 @@ const isLight = (hex: string) => {
   return (l + 0.05) / 0.05 > 1.05 / (l + 0.05); // чёрная буква против белой
 };
 
-/** Значок сборки: первая буква названия на цвете сборки. */
+/** Значок сборки: кадр из её игры, а без скриншотов — первая буква названия на цвете сборки. */
 export function ProfileIcon({ id, name, color, size = 36, className = "pi" }: { id: string; name: string; color?: string; size?: number; className?: string }) {
+  const cover = useCover(id);
+  const radius = Math.max(6, Math.round(size / 5));
+  if (cover) return <img className={`${className} pi-shot`} src={cover} alt="" aria-hidden width={size} height={size} style={{ borderRadius: radius }} />;
   const bg = color ?? iconFor(id);
   const letter = [...name.trim()][0]?.toUpperCase() ?? "";
   return (
     <div className={className} aria-hidden
-      style={{ width: size, height: size, background: bg, color: isLight(bg) ? "#000" : "#fff", fontSize: Math.round(size * 0.46), borderRadius: Math.max(6, Math.round(size / 5)) }}>
+      style={{ width: size, height: size, background: bg, color: isLight(bg) ? "#000" : "#fff", fontSize: Math.round(size * 0.46), borderRadius: radius }}>
       {letter}
     </div>
   );

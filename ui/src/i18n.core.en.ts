@@ -649,4 +649,7 @@ export const CORE_EN: Record<string, string> = {
   "Изменено": "Changed",
   "{0}: миров с датапаком {1}": "{0}: worlds with the data pack: {1}",
   "Помощник уже занят: дождитесь ответа или отмените": "The helper is busy: wait for the answer or cancel",
+  "Неизвестная картинка значка": "Unknown icon image",
+  "картинка": "image",
+  "Неизвестный скриншот": "Unknown screenshot",
 };

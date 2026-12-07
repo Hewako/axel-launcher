@@ -3,6 +3,7 @@ import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api, errText, importer, loaderName, metaOf, snapshots, type Channel, sizeText, SHARABLE, type PackUpdatePlan, type CloneParts, type MigratePlan, type StuckMod, type VersionEntry, type DiffRow, type Instance, type ProfileDiff, type ProfileMeta } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
+import { CoverSetting } from "../ui/CoverSetting";
 import { path, useStreamer } from "../streamer";
 import { t, tc } from "../i18n";
 
@@ -350,6 +351,7 @@ export function ProfileTab({ inst, instances, running, onChanged, onCloned, onTr
             onChange={(e) => setMeta({ ...meta, description: e.target.value })} onBlur={() => save()} />
           <span />
         </div>
+        <CoverSetting inst={inst} meta={meta} save={save} onChanged={onChanged} />
         <div className="setting">
           <div className="lbl">{t("Цвет значка")}</div>
           <div className="row" role="radiogroup" aria-label={t("Цвет значка")}>

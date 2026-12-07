@@ -80,6 +80,9 @@ pub struct Instance {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Картинка значка (см. `cover`): пусто — последний скриншот, `off`, `shot:<файл>`, `custom`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub favorite: bool,
     /// В архиве: скрыт из основного списка, файлы на месте.
@@ -306,6 +309,7 @@ impl InstanceStore {
             group: None,
             description: None,
             color: None,
+            cover: None,
             favorite: false,
             archived: false,
             own_options: false,
@@ -392,6 +396,7 @@ impl InstanceStore {
             group: None,
             description: None,
             color: None,
+            cover: None,
             favorite: false,
             archived: false,
             own_options: false,

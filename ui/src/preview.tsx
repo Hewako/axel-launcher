@@ -10,6 +10,9 @@ import App from "./App";
 import "./fonts";
 import "./styles.css";
 import { startGamepad } from "./gamepad";
+// Кадр «из игры» для превью: небо и трава.
+const SHOT = (sky: string, grass: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="${sky}"/><circle cx="125" cy="22" r="10" fill="#fff8d0"/><path d="M0 62 L40 48 L80 58 L120 44 L160 54 V90 H0Z" fill="${grass}"/></svg>`);
+
 
 const now = Math.floor(Date.now() / 1000);
 const instances: Instance[] = [
@@ -78,6 +81,10 @@ mockIPC((cmd, args) => {
     case "first_run_info": return { data_dir: "/Users/player/.axel", free_bytes: 84_000_000_000, javas: [{ path: "/usr/bin/java", major: 21, version: "21.0.4", arch: "aarch64" }] };
     case "first_run_done": return null;
     case "account_skin": return null;
+    case "instance_covers": return localStorage.getItem("axel.preview.cover") === "off" ? {} : { tech: SHOT("#6aa7e8", "#4f8a3b"), shaders: SHOT("#f0a35c", "#3d5a2a") };
+    case "instance_shots": return ["2026-12-07_20.11.03.png", "2026-12-06_18.40.12.png", "2026-12-01_09.02.55.png"];
+    case "instance_shot_preview": return SHOT(["#6aa7e8", "#f0a35c", "#9b7fe0"][String(a.file).charCodeAt(9) % 3], "#4f8a3b");
+    case "instance_set_cover_file": return { ...instances.find((i) => i.id === a.id)!, cover: "custom" };
     case "profiles_compare": return { basics: [["Minecraft", "26.3", "1.21.11"], ["Загрузчик", "Fabric 0.19.5", "Quilt 0.29.2"]], only_a: ["Fabric API 0.120.0"], only_b: ["Iris Shaders 1.10.8"], versions: [["Sodium", "0.8.14", "0.7.2"]], settings: [["max_memory_mb", "6144", "4096"]], options: [["fov", "70", "90"]] };
     case "preview_command": return "java -Xms6144M -Xmx6144M -XX:+UseG1GC -cp …87 модов, библиотеки… net.fabricmc.loader.impl.launch.knot.KnotClient --username Steve_Builder --accessToken ‹скрыт›";
     case "servers_list": return [{ name: "Сервер с друзьями", ip: "mc.example.org" }, { name: "Локальный", ip: "127.0.0.1:25566" }];

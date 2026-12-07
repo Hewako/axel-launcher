@@ -62,6 +62,8 @@ export interface Instance {
   group?: string;
   description?: string;
   color?: string;
+  /** Картинка значка: пусто — последний скриншот, "off", "shot:<файл>", "custom". */
+  cover?: string;
   favorite?: boolean;
   own_options?: boolean;
   archived?: boolean;
@@ -78,9 +80,9 @@ export interface Instance {
 }
 export interface Hooks { pre?: string; post_exit?: string; post_crash?: string; wrapper?: string; approved?: string }
 
-export interface ProfileMeta { group?: string; description?: string; color?: string; favorite: boolean; archived: boolean; own_options: boolean }
+export interface ProfileMeta { group?: string; description?: string; color?: string; cover?: string; favorite: boolean; archived: boolean; own_options: boolean }
 export interface CloneParts { mods: boolean; configs: boolean; resources: boolean; worlds: boolean }
-export const metaOf = (i: Instance): ProfileMeta => ({ group: i.group, description: i.description, color: i.color, favorite: !!i.favorite, archived: !!i.archived, own_options: !!i.own_options });
+export const metaOf = (i: Instance): ProfileMeta => ({ group: i.group, description: i.description, color: i.color, cover: i.cover, favorite: !!i.favorite, archived: !!i.archived, own_options: !!i.own_options });
 /** Что можно перенести между профилями (совпадает с ядром, instance::ops::SHARABLE). */
 export const SHARABLE: [string, string][] = [
   ["mods", t("Моды (только при том же загрузчике; уже имеющиеся не заменяются)")],
@@ -328,6 +330,10 @@ export const api = {
   removeAccount: (key: string) => invoke<void>("remove_account", { key }),
   accountAvatar: (key: string) => invoke<string | null>("account_avatar", { key }),
   accountSkin: (key: string) => invoke<string | null>("account_skin", { key }),
+  instanceCovers: () => invoke<Record<string, string>>("instance_covers"),
+  instanceShots: (id: string) => invoke<string[]>("instance_shots", { id }),
+  instanceShotPreview: (id: string, file: string) => invoke<string>("instance_shot_preview", { id, file }),
+  instanceSetCoverFile: (id: string, path: string) => invoke<Instance>("instance_set_cover_file", { id, path }),
   setDefaultAccount: (key: string) => invoke<void>("set_default_account", { key }),
   microsoftStart: () => invoke<DeviceCode>("microsoft_start"),
   microsoftFinish: (code: DeviceCode) => invoke<AccountRef>("microsoft_finish", { code }),

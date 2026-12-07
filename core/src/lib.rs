@@ -13,6 +13,7 @@ pub mod assistant;
 pub mod catalog;
 pub mod compare;
 pub mod configs;
+pub mod cover;
 pub mod curseforge;
 pub mod diagnostics;
 pub mod download;
