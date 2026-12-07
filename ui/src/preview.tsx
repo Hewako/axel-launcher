@@ -84,6 +84,18 @@ mockIPC((cmd, args) => {
     case "instance_covers": return localStorage.getItem("axel.preview.cover") === "off" ? {} : { tech: SHOT("#6aa7e8", "#4f8a3b"), shaders: SHOT("#f0a35c", "#3d5a2a") };
     case "instance_shots": return ["2026-12-07_20.11.03.png", "2026-12-06_18.40.12.png", "2026-12-01_09.02.55.png"];
     case "instance_shot_preview": return SHOT(["#6aa7e8", "#f0a35c", "#9b7fe0"][String(a.file).charCodeAt(9) % 3], "#4f8a3b");
+    case "plugin:dialog|open": return "/preview/picked.png";
+    case "plugin:dialog|save": return "/preview/out.axeltheme";
+    case "theme_export": case "theme_import": return a.path ? JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]")[0] ?? null : null;
+    case "themes_list": return JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]");
+    case "theme_save": {
+      const list = JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]");
+      const th = { ...(a.theme as object), id: (a.theme as { id: string }).id || `t${Date.now()}` } as { id: string };
+      localStorage.setItem("axel.preview.themes", JSON.stringify([...list.filter((x: { id: string }) => x.id !== th.id), th]));
+      return th;
+    }
+    case "theme_delete": localStorage.setItem("axel.preview.themes", JSON.stringify(JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]").filter((x: { id: string }) => x.id !== a.id))); return null;
+    case "theme_image": return a.kind === "cursor" ? "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="8" cy="8" r="7" fill="#ff5a36" stroke="#000"/></svg>') : SHOT("#6aa7e8", "#4f8a3b");
     case "instance_set_cover_file": return { ...instances.find((i) => i.id === a.id)!, cover: "custom" };
     case "profiles_compare": return { basics: [["Minecraft", "26.3", "1.21.11"], ["Загрузчик", "Fabric 0.19.5", "Quilt 0.29.2"]], only_a: ["Fabric API 0.120.0"], only_b: ["Iris Shaders 1.10.8"], versions: [["Sodium", "0.8.14", "0.7.2"]], settings: [["max_memory_mb", "6144", "4096"]], options: [["fov", "70", "90"]] };
     case "preview_command": return "java -Xms6144M -Xmx6144M -XX:+UseG1GC -cp …87 модов, библиотеки… net.fabricmc.loader.impl.launch.knot.KnotClient --username Steve_Builder --accessToken ‹скрыт›";

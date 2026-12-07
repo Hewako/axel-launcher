@@ -764,6 +764,57 @@ async fn instance_set_cover_file(
 }
 
 #[tauri::command]
+fn themes_list(state: State<'_, AppState>) -> Vec<axel_core::themes::Theme> {
+    axel_core::themes::list(&state.data)
+}
+
+/// Тяжёлые шаги тем (перекодирование картинок) — вне главного потока.
+async fn themes_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> axel_core::error::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn theme_save(
+    state: State<'_, AppState>,
+    theme: axel_core::themes::Theme,
+) -> CmdResult<axel_core::themes::Theme> {
+    let data = state.data.clone();
+    themes_blocking(move || axel_core::themes::save(&data, theme)).await
+}
+
+#[tauri::command]
+fn theme_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    axel_core::themes::delete(&state.data, &id).map_err(err)
+}
+
+#[tauri::command]
+async fn theme_import(
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<axel_core::themes::Theme> {
+    let data = state.data.clone();
+    themes_blocking(move || axel_core::themes::import(&data, std::path::Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn theme_export(state: State<'_, AppState>, id: String, path: String) -> CmdResult<()> {
+    let data = state.data.clone();
+    themes_blocking(move || axel_core::themes::export(&data, &id, std::path::Path::new(&path)))
+        .await
+}
+
+#[tauri::command]
+async fn theme_image(path: String, kind: String) -> CmdResult<String> {
+    themes_blocking(move || axel_core::themes::image_from_file(std::path::Path::new(&path), &kind))
+        .await
+}
+
+#[tauri::command]
 async fn disk_usage(
     state: State<'_, AppState>,
     id: String,
@@ -3738,6 +3789,12 @@ pub fn run() {
             instance_shots,
             instance_shot_preview,
             instance_set_cover_file,
+            themes_list,
+            theme_save,
+            theme_delete,
+            theme_import,
+            theme_export,
+            theme_image,
             launcher_update,
             bisect_status,
             bisect_step,

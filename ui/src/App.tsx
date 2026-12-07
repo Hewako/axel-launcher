@@ -29,21 +29,10 @@ import { src, syncLang, t, takeResume } from "./i18n";
 import { ALT, MOD, isMod } from "./keys";
 import { Friends } from "./screens/Friends";
 import { startFriendsPolling, useFriends } from "./friends";
+import { applyTheme, inkFor, reloadThemes, themeAccent } from "./theme";
 
 /** Профиль с вкладками или один из общих экранов, открытых с рельсы. */
 type Screen = "profile" | "all" | "catalog" | "friends" | "logs" | "accounts" | "settings" | "new";
-
-function applyTheme(theme: string) {
-  const dark = theme === "system" ? window.matchMedia("(prefers-color-scheme: dark)").matches : theme !== "light";
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-}
-
-/** Цвет текста на акцентном фоне: белый или тёмный — что контрастнее (WCAG). */
-function inkFor(hex: string): string {
-  const [r, g, b] = (hex.match(/\w\w/g) ?? ["0", "0", "0"]).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? "#ffffff" : "#06210f";
-}
 
 /** Акцентный цвет, масштаб и плотность интерфейса из настроек. */
 const FONTS: Record<string, string> = {
@@ -57,6 +46,9 @@ export function applyAppearance(g: Pick<GlobalSettings, "accent" | "ui_scale" | 
   if (g.accent) {
     root.style.setProperty("--accent", g.accent);
     root.style.setProperty("--accent-ink", inkFor(g.accent));
+  } else if (themeAccent()) {
+    root.style.setProperty("--accent", themeAccent()!);
+    root.style.setProperty("--accent-ink", inkFor(themeAccent()!));
   } else {
     root.style.removeProperty("--accent");
     root.style.removeProperty("--accent-ink");
@@ -168,7 +160,7 @@ function Shell() {
     launches.start();
     watchModUpdates(() => instRef.current);
     api.appInfo().then(setInfo);
-    api.globalSettings().then((g) => { setTheme(g.theme); applyTheme(g.theme); applyAppearance(g); setFirstRun(!g.first_run_done); syncLang(g.language); setSettingsRead(true); setNotifyPrefs(g); }).catch(() => applyTheme("dark"));
+    Promise.all([api.globalSettings(), reloadThemes()]).then(([g]) => { setTheme(g.theme); applyTheme(g.theme); applyAppearance(g); setFirstRun(!g.first_run_done); syncLang(g.language); setSettingsRead(true); setNotifyPrefs(g); }).catch(() => applyTheme("dark"));
     refresh();
     refreshAccounts();
     api.launcherUpdate().then((r) => {
@@ -195,7 +187,7 @@ function Shell() {
   const changeTheme = (t: string) => {
     setTheme(t);
     applyTheme(t);
-    api.globalSettings().then((g) => api.saveGlobalSettings({ ...g, theme: t })).catch(() => {});
+    api.globalSettings().then((g) => { applyAppearance(g); return api.saveGlobalSettings({ ...g, theme: t }); }).catch(() => {});
   };
 
   // Проверяем профили по очереди: у больших сборок чтение модов занимает заметное время.

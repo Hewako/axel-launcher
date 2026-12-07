@@ -8,6 +8,14 @@ import { UpdateNotice } from "../ui/UpdateNotice";
 import { isMod } from "../keys";
 import { setNotifyPrefs } from "../notify";
 import { copyEveryText, pickCopyDir } from "../ui/BackupCopy";
+import { ThemeSetting } from "../ui/ThemeEditor";
+import { contrast } from "../theme";
+
+/** Предупреждение, если свой акцент плохо виден на карточках текущей темы. */
+function accentWarn(accent: string): string | null {
+  const panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
+  return /^#[0-9a-f]{6}$/i.test(panel) && contrast(accent, panel) < 3 ? t("Этот цвет плохо виден на карточках") : null;
+}
 
 export type Section = "general" | "look" | "game" | "data" | "privacy" | "about";
 const ACCENTS: [string, string][] = [["#3fb950", t("Зелёный")], ["#2563eb", t("Синий")], ["#7c3aed", t("Фиолетовый")], ["#d0703a", t("Оранжевый")], ["#c2415d", t("Малиновый")], ["#2a9d8f", t("Бирюзовый")]];
@@ -144,13 +152,6 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
             <option value="en">English</option>
           </select>
         </Row>
-        <Row label={t("Тема")} reset={d && theme !== d.theme ? () => onTheme(d.theme) : undefined}>
-          <div className="seg" role="radiogroup" aria-label={t("Тема")}>
-            {([["light", t("Светлая")], ["dark", t("Тёмная")], ["system", t("Как в системе")]] as const).map(([v, l]) => (
-              <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => onTheme(v)}>{l}</button>
-            ))}
-          </div>
-        </Row>
         <Row label={t("Папка данных")} extra={<DataDirButton />}>
           <span className="mono" style={{ userSelect: "text" }}>{path(info.data_dir, s.streamer_mode)}</span>
         </Row>
@@ -194,6 +195,9 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         </Row>
           </Group>}
           {show("look") && <Group name={t("Внешний вид")}>
+        <Row label={t("Тема")} hint={t("готовые, свои и из файла от друзей")} reset={d && theme !== d.theme ? () => onTheme(d.theme) : undefined}>
+          <ThemeSetting theme={theme} onTheme={onTheme} />
+        </Row>
         <Row label={t("Акцентный цвет")} reset={reset("accent", true)}>
           <div className="row" role="radiogroup" aria-label={t("Акцентный цвет")}>
             <button className={`swatch auto ${!s.accent ? "on" : ""}`} role="radio" aria-checked={!s.accent} aria-label={t("Как в теме")} title={t("Как в теме")} onClick={() => { const n = { ...s, accent: undefined }; setS(n); onAppearance(n); }}>A</button>
@@ -201,6 +205,11 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
               <button key={c} className={`swatch ${s.accent === c ? "on" : ""}`} role="radio" aria-checked={s.accent === c} aria-label={name} title={name} style={{ background: c }}
                 onClick={() => { const n = { ...s, accent: c }; setS(n); onAppearance(n); }} />
             ))}
+            <label className={`swatch own ${s.accent && !ACCENTS.some(([c]) => c === s.accent) ? "on" : ""}`} title={t("Свой цвет")}>
+              <input type="color" aria-label={t("Свой цвет")} value={s.accent ?? "#52d6a0"}
+                onChange={(e) => { const n = { ...s, accent: e.target.value }; setS(n); onAppearance(n); }} />
+            </label>
+            {s.accent && accentWarn(s.accent) && <span className="small" style={{ color: "var(--warn)" }} role="status">{accentWarn(s.accent)}</span>}
           </div>
         </Row>
         <Row label={t("Масштаб интерфейса")} reset={reset("ui_scale", true)}>

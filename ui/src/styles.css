@@ -752,3 +752,47 @@ tr.pick:focus-visible, .snaps li:focus-visible { outline: 2px solid var(--accent
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot.on, .shot:hover { border-color: var(--accent); }
 .shot-wait { display: block; width: 100%; height: 100%; background: var(--line); opacity: .4; }
+
+/* Своя тема (theme.ts): картинка фона с размытием и затемнением, свой курсор. */
+html[data-bgimg] { background: var(--bg); }
+html[data-bgimg] body { background: transparent; }
+html[data-bgimg] body::before { content: ""; position: fixed; inset: calc(var(--bg-blur) * -2); z-index: -2; background: var(--bg-url) center / cover no-repeat; filter: blur(var(--bg-blur)); pointer-events: none; }
+html[data-bgimg] body::after { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--bg); opacity: var(--bg-dim); pointer-events: none; }
+html[data-bgimg] .content { background: transparent; }
+html[data-cursor] *, html[data-cursor] *::before { cursor: var(--cur) !important; }
+html[data-cursor] input[type=text], html[data-cursor] input:not([type]), html[data-cursor] textarea { cursor: text !important; }
+
+/* Галерея тем в настройках и редактор темы. */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; width: 100%; }
+.theme-card { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel2); text-align: left; min-height: 44px; }
+.theme-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.theme-card .sw { display: grid; grid-template-columns: 1fr 1fr; height: 40px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.theme-card .sw i { display: grid; place-items: end start; padding: 4px; }
+.theme-card .sw i b { display: block; width: 18px; height: 6px; border-radius: 3px; }
+.theme-card span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.theme-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.theme-ed { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; }
+.theme-ed .fields { display: grid; gap: 14px; align-content: start; }
+.theme-ed .f { display: grid; gap: 6px; }
+.theme-ed .f > label, .theme-ed .f > .lab { font-size: 13px; color: var(--muted); }
+.theme-ed .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.theme-ed .color { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--ctl); border-radius: var(--radius-sm); background: var(--panel2); min-height: 40px; }
+.theme-ed .color input[type=color] { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; flex: none; }
+.theme-ed .color span { font-size: 13px; flex: 1; }
+.theme-ed .color code { font: 12px var(--mono); color: var(--muted); }
+.theme-ed .slider { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 8px; font-size: 13px; }
+.theme-ed .note { font-size: 13px; color: var(--warn); }
+.theme-prev { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; position: relative; min-height: 260px; align-self: start; position: sticky; top: 0; }
+.theme-prev .pv-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.theme-prev .pv-dim { position: absolute; inset: 0; }
+.theme-prev .pv { position: relative; display: grid; grid-template-columns: 34px 1fr; min-height: 260px; }
+.theme-prev .pv-rail { display: grid; align-content: start; gap: 8px; padding: 10px 7px; }
+.theme-prev .pv-rail i { display: block; height: 20px; border-radius: 6px; }
+.theme-prev .pv-main { display: grid; gap: 8px; align-content: start; padding: 12px; }
+.theme-prev .pv-card { padding: 10px; border: 1px solid; display: grid; gap: 6px; font-size: 12px; }
+.theme-prev .pv-card b { font-size: 13px; }
+.theme-prev .pv-btn { justify-self: start; padding: 5px 10px; font-size: 12px; font-weight: 600; }
+@media (max-width: 760px) { .theme-ed { grid-template-columns: 1fr; } .theme-prev { position: static; } }
+.swatch.own { position: relative; overflow: hidden; background: conic-gradient(#ff5a5a, #ffd45a, #5aff8a, #5ac8ff, #a65aff, #ff5a5a); }
+.swatch.own input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.swatch.own:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }

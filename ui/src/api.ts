@@ -334,6 +334,12 @@ export const api = {
   instanceShots: (id: string) => invoke<string[]>("instance_shots", { id }),
   instanceShotPreview: (id: string, file: string) => invoke<string>("instance_shot_preview", { id, file }),
   instanceSetCoverFile: (id: string, path: string) => invoke<Instance>("instance_set_cover_file", { id, path }),
+  themesList: () => invoke<Theme[]>("themes_list"),
+  themeSave: (theme: Theme) => invoke<Theme>("theme_save", { theme }),
+  themeDelete: (id: string) => invoke<void>("theme_delete", { id }),
+  themeImport: (path: string) => invoke<Theme>("theme_import", { path }),
+  themeExport: (id: string, path: string) => invoke<void>("theme_export", { id, path }),
+  themeImage: (path: string, kind: "background" | "cursor") => invoke<string>("theme_image", { path, kind }),
   setDefaultAccount: (key: string) => invoke<void>("set_default_account", { key }),
   microsoftStart: () => invoke<DeviceCode>("microsoft_start"),
   microsoftFinish: (code: DeviceCode) => invoke<AccountRef>("microsoft_finish", { code }),
@@ -565,3 +571,16 @@ export const sizeText = (b: number) =>
   b >= 10 * 1_073_741_824 ? t("{0} ГБ", Math.round(b / 1_073_741_824))
   : b >= 1_073_741_824 ? t("{0} ГБ", (b / 1_073_741_824).toFixed(1).replace(".", ","))
   : b > 1_048_576 ? t("{0} МБ", mb(b)) : t("{0} КБ", Math.max(1, Math.round(b / 1024)));
+
+/** Своя тема лаунчера: один файл, им можно поделиться. */
+export interface Theme {
+  format?: number;
+  id: string;
+  name: string;
+  author?: string;
+  base: "dark" | "light";
+  colors: { bg: string; panel: string; text: string; accent: string };
+  background?: { image: string; dim: number; blur: number };
+  cursor: string;
+  radius: "sharp" | "normal" | "round";
+}
