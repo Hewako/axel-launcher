@@ -104,6 +104,27 @@ struct McProfile {
     name: String,
     #[serde(default)]
     skins: Vec<McSkin>,
+    #[serde(default)]
+    capes: Vec<McCape>,
+}
+
+#[derive(Deserialize)]
+struct McCape {
+    id: String,
+    #[serde(default)]
+    state: String,
+    url: String,
+    #[serde(default)]
+    alias: Option<String>,
+}
+
+/// Плащ аккаунта Microsoft.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Cape {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub active: bool,
 }
 
 #[derive(Deserialize)]
@@ -456,9 +477,121 @@ pub async fn refresh_if_needed(
     Ok((chain.account, chain.tokens))
 }
 
+/// Профиль Minecraft со свежим токеном (для скинов и плащей).
+async fn profile(
+    store: &AccountStore<'_>,
+    account: &AccountRef,
+) -> Result<(AccountRef, Tokens, McProfile)> {
+    let (acc, tokens) = refresh_if_needed(store, account).await?;
+    let text = get_bearer(MC_PROFILE_URL, &tokens.access_token)
+        .await?
+        .map_err(|s| Error::Auth(format!("Не удалось получить профиль Minecraft (HTTP {s})")))?;
+    let p = serde_json::from_str(&text).map_err(|e| Error::parse("профиль Minecraft", e))?;
+    Ok((acc, tokens, p))
+}
+
+/// Плащи аккаунта (у большинства игроков их нет).
+pub async fn capes(store: &AccountStore<'_>, account: &AccountRef) -> Result<Vec<Cape>> {
+    let (_, _, p) = profile(store, account).await?;
+    Ok(p.capes
+        .into_iter()
+        .map(|c| Cape {
+            name: c.alias.unwrap_or_else(|| c.id.clone()),
+            url: c.url.replacen("http://", "https://", 1),
+            active: c.state == "ACTIVE",
+            id: c.id,
+        })
+        .collect())
+}
+
+/// Надеть плащ (`Some(id)`) или снять (`None`).
+pub async fn set_cape(
+    store: &AccountStore<'_>,
+    account: &AccountRef,
+    id: Option<&str>,
+) -> Result<()> {
+    let (_, tokens) = refresh_if_needed(store, account).await?;
+    let url = format!("{MC_PROFILE_URL}/capes/active");
+    let req = match id {
+        Some(id) => crate::net::client()
+            .put(&url)
+            .json(&serde_json::json!({ "capeId": id })),
+        None => crate::net::client().delete(&url),
+    };
+    let resp = req
+        .bearer_auth(&tokens.access_token)
+        .send()
+        .await
+        .map_err(|e| crate::net::network_error(&url, e))?;
+    crate::net::check_status(&url, resp).await?;
+    Ok(())
+}
+
+/// Тело multipart/form-data для загрузки скина (variant + file).
+fn skin_form(png: &[u8], slim: bool, boundary: &str) -> Vec<u8> {
+    let variant = if slim { "slim" } else { "classic" };
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{variant}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n\
+         Content-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(png);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    body
+}
+
+/// Поставить скин на аккаунт Microsoft. Возвращает аккаунт с новым адресом скина.
+pub async fn upload_skin(
+    store: &AccountStore<'_>,
+    account: &AccountRef,
+    png: &[u8],
+    slim: bool,
+) -> Result<AccountRef> {
+    let (acc, tokens) = refresh_if_needed(store, account).await?;
+    let url = format!("{MC_PROFILE_URL}/skins");
+    let boundary = format!("axel{:016x}", rand::random::<u64>());
+    let resp = crate::net::client()
+        .post(&url)
+        .bearer_auth(&tokens.access_token)
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(skin_form(png, slim, &boundary))
+        .send()
+        .await
+        .map_err(|e| crate::net::network_error(&url, e))?;
+    let resp = crate::net::check_status(&url, resp).await?;
+    let text = resp.text().await.unwrap_or_default();
+    // Ответ — профиль с новым скином; если его не разобрать, перечитываем профиль.
+    let p: McProfile = match serde_json::from_str(&text) {
+        Ok(p) => p,
+        Err(_) => profile(store, &acc).await?.2,
+    };
+    let skin = p.active_skin();
+    let acc = AccountRef {
+        skin_url: skin.as_ref().map(|s| s.0.clone()),
+        skin_variant: skin.and_then(|s| s.1),
+        ..acc
+    };
+    store.upsert(acc.clone(), &tokens)?;
+    Ok(acc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skin_form_has_both_fields() {
+        let body = String::from_utf8_lossy(&skin_form(b"PNG", true, "b1")).to_string();
+        assert!(body.starts_with("--b1\r\n"));
+        assert!(body.contains("name=\"variant\"\r\n\r\nslim\r\n"));
+        assert!(
+            body.contains("filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--b1--")
+        );
+    }
 
     #[test]
     fn xsts_codes_are_explained() {

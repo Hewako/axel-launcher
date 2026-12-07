@@ -1,5 +1,7 @@
 //! Скины: получение текущего скина и аватар (лицо + слой шляпы). Обработка PNG локальная.
-//! Редактор скинов (Skin Studio) отложен (разбор игрока: P3); на старте — только просмотр.
+//! Skin Studio: текстуры для 3D-просмотра, библиотека своих скинов (`library`).
+
+pub mod library;
 
 use crate::error::{Error, Result};
 use crate::paths::{DataDir, write_atomic};
@@ -8,6 +10,15 @@ use std::path::PathBuf;
 
 /// Проверить скин: PNG 64×64 или 64×32 (старый формат).
 pub fn validate_skin(bytes: &[u8]) -> Result<DynamicImage> {
+    // Размер по заголовку — до распаковки, чтобы маленький файл не развернулся в гигабайты.
+    match header_size(bytes) {
+        Some((64, 64)) | Some((64, 32)) | None => {}
+        Some((w, h)) => {
+            return Err(Error::invalid(format!(
+                "Неверный размер скина {w}×{h}: нужен 64×64 или 64×32"
+            )));
+        }
+    }
     let img = image::load_from_memory_with_format(bytes, ImageFormat::Png)
         .map_err(|_| Error::invalid("Файл скина не в формате PNG"))?;
     match img.dimensions() {
@@ -15,6 +26,174 @@ pub fn validate_skin(bytes: &[u8]) -> Result<DynamicImage> {
         (w, h) => Err(Error::invalid(format!(
             "Неверный размер скина {w}×{h}: нужен 64×64 или 64×32"
         ))),
+    }
+}
+
+fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::with_format(std::io::Cursor::new(bytes), ImageFormat::Png)
+        .into_dimensions()
+        .ok()
+}
+
+pub(crate) fn data_url(png: &[u8]) -> String {
+    use base64::Engine as _;
+    format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    )
+}
+
+fn encode(img: image::RgbaImage) -> Result<Vec<u8>> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(img)
+        .write_to(&mut out, ImageFormat::Png)
+        .map_err(|e| Error::invalid(format!("Не удалось сохранить скин: {e}")))?;
+    Ok(out.into_inner())
+}
+
+/// Скин в современном виде 64×64. У старых 64×32 левые рука и нога — зеркальные правые,
+/// как их рисует игра: каждая грань отражается, а правая и левая грани меняются местами.
+pub fn modern_png(skin: &[u8]) -> Result<Vec<u8>> {
+    use image::imageops::{crop_imm, flip_horizontal, replace};
+    let img = validate_skin(skin)?.to_rgba8();
+    if img.height() == 64 {
+        return encode(img);
+    }
+    let mut out = image::RgbaImage::new(64, 64);
+    replace(&mut out, &img, 0, 0);
+    // Коробка 4×12×4: (откуда, куда). Грани: верх, низ, правая, перед, левая, зад.
+    for ((sx, sy), (dx, dy)) in [((0u32, 16u32), (16u32, 48u32)), ((40, 16), (32, 48))] {
+        let faces = [
+            (4, 0, 4, 4),
+            (8, 0, 4, 4),
+            (0, 4, 4, 12),
+            (4, 4, 4, 12),
+            (8, 4, 4, 12),
+            (12, 4, 4, 12),
+        ];
+        for (i, &(fx, fy, w, h)) in faces.iter().enumerate() {
+            // Правая грань нового — левая старого и наоборот.
+            let from = match i {
+                2 => faces[4],
+                4 => faces[2],
+                _ => faces[i],
+            };
+            let part = flip_horizontal(&crop_imm(&img, sx + from.0, sy + from.1, w, h).to_image());
+            replace(&mut out, &part, (dx + fx) as i64, (dy + fy) as i64);
+        }
+    }
+    encode(out)
+}
+
+/// Тонкие руки (модель Alex): у правой руки пустой столбец 54–55.
+pub fn is_slim(png: &[u8]) -> bool {
+    let Ok(img) = image::load_from_memory_with_format(png, ImageFormat::Png) else {
+        return false;
+    };
+    let img = img.to_rgba8();
+    img.height() == 64
+        && (20..32).all(|y| img.get_pixel(54, y)[3] == 0 && img.get_pixel(55, y)[3] == 0)
+}
+
+/// Плащ в раскладке 64×32 (у HD-плащей кратно больше). Старые плащи 22×17 кладутся в угол.
+pub fn cape_png(bytes: &[u8]) -> Result<Vec<u8>> {
+    if header_size(bytes).is_none_or(|(w, h)| w == 0 || w > 2048 || h > 1024) {
+        return Err(Error::invalid("Неверный размер плаща"));
+    }
+    let img = image::load_from_memory_with_format(bytes, ImageFormat::Png)
+        .map_err(|_| Error::invalid("Файл плаща не в формате PNG"))?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || w > 2048 || h > 1024 {
+        return Err(Error::invalid("Неверный размер плаща"));
+    }
+    if w * 17 == h * 22 {
+        let k = w / 22;
+        let mut out = image::RgbaImage::new(64 * k.max(1), 32 * k.max(1));
+        image::imageops::replace(&mut out, &img, 0, 0);
+        return encode(out);
+    }
+    encode(img)
+}
+
+/// Текстуры аккаунта для 3D-просмотра.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Textures {
+    pub skin: Option<String>,
+    pub slim: bool,
+    pub cape: Option<String>,
+}
+
+/// Байты текущего скина аккаунта: из кеша, иначе скачать.
+async fn account_skin(data: &DataDir, account: &crate::account::AccountRef) -> Option<Vec<u8>> {
+    let provider = account.provider.key();
+    let path = data
+        .skins()
+        .join(safe_name(provider))
+        .join(format!("{}.png", safe_name(&account.name)));
+    // Скин Ely.by меняют на сайте: кеш старше 10 минут перечитываем (без сети — берём кеш).
+    let stale = account.provider == crate::account::Provider::ElyBy
+        && std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() > 600);
+    if !stale && let Ok(b) = std::fs::read(&path) {
+        return Some(b);
+    }
+    let url = account.skin_url.as_deref()?;
+    match cache_skin(data, provider, &account.name, url).await {
+        Ok((p, _)) => std::fs::read(p).ok(),
+        Err(_) => std::fs::read(&path).ok(),
+    }
+}
+
+/// Плащ по адресу как data URL; `None` — плаща нет или он недоступен.
+pub async fn cape_data_url(url: &str) -> Option<String> {
+    let bytes = crate::net::get_bytes(url).await.ok()?;
+    Some(data_url(&cape_png(&bytes).ok()?))
+}
+
+/// Скин и плащ аккаунта. Плащ Ely.by — по нику; плащ Microsoft интерфейс берёт из `capes`.
+pub async fn textures(data: &DataDir, account: &crate::account::AccountRef) -> Textures {
+    let skin = match account_skin(data, account).await {
+        Some(b) => modern_png(&b).ok(),
+        None => None,
+    };
+    let slim = match account.skin_variant.as_deref() {
+        Some(v) => v == "slim",
+        None => skin.as_deref().is_some_and(is_slim),
+    };
+    let cape = match account.provider {
+        crate::account::Provider::ElyBy => cape_data_url(&ely_cape_url(&account.name)).await,
+        _ => None,
+    };
+    Textures {
+        skin: skin.as_deref().map(data_url),
+        slim,
+        cape,
+    }
+}
+
+/// Текущий скин аккаунта в библиотеку.
+pub async fn add_current(
+    data: &DataDir,
+    account: &crate::account::AccountRef,
+) -> Result<library::Entry> {
+    let bytes = account_skin(data, account)
+        .await
+        .ok_or_else(|| Error::invalid("У аккаунта нет своего скина"))?;
+    library::add(data, &bytes, &account.name)
+}
+
+/// Забыть скачанный скин аккаунта (после смены скина).
+pub fn forget_cached(data: &DataDir, account: &crate::account::AccountRef) {
+    let dir = data.skins().join(safe_name(account.provider.key()));
+    for f in [
+        format!("{}.png", safe_name(&account.name)),
+        format!("{}_avatar.png", safe_name(&account.name)),
+    ] {
+        let _ = std::fs::remove_file(dir.join(f));
     }
 }
 
@@ -178,6 +357,13 @@ pub async fn avatar_data_url(
 
 /// Скин Ely.by по нику. В документации адрес указан как http://skinsystem.ely.by; лаунчер
 /// ходит только по HTTPS — работает ли HTTPS, не подтверждено первоисточником.
+pub fn ely_cape_url(nick: &str) -> String {
+    format!(
+        "https://skinsystem.ely.by/cloaks/{}.png",
+        urlencoding::encode(nick)
+    )
+}
+
 pub fn ely_skin_url(nick: &str) -> String {
     format!(
         "https://skinsystem.ely.by/skins/{}.png",
@@ -198,6 +384,35 @@ mod tests {
             .write_to(&mut out, ImageFormat::Png)
             .unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn legacy_limbs_are_mirrored() {
+        let mut img = image::RgbaImage::new(64, 32);
+        img.put_pixel(4, 20, image::Rgba([255, 0, 0, 255])); // перед правой ноги, левый край
+        img.put_pixel(0, 20, image::Rgba([0, 255, 0, 255])); // правая грань правой ноги
+        let mut b = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(img)
+            .write_to(&mut b, ImageFormat::Png)
+            .unwrap();
+        let out = image::load_from_memory(&modern_png(&b.into_inner()).unwrap())
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(out.dimensions(), (64, 64));
+        // Перед левой ноги — отражённый перед правой: красный у правого края.
+        assert_eq!(out.get_pixel(16 + 4 + 3, 48 + 4).0, [255, 0, 0, 255]);
+        // Правая грань правой ноги стала левой гранью левой ноги (отражённой).
+        assert_eq!(out.get_pixel(16 + 8 + 3, 48 + 4).0, [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn old_capes_fit_the_layout() {
+        let mut b = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(image::RgbaImage::new(22, 17))
+            .write_to(&mut b, ImageFormat::Png)
+            .unwrap();
+        let c = image::load_from_memory(&cape_png(&b.into_inner()).unwrap()).unwrap();
+        assert_eq!((c.width(), c.height()), (64, 32));
     }
 
     #[test]

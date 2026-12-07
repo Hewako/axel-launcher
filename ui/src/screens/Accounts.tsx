@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { accountKey, api, errText, type AccountRef, type AppInfo, type DeviceCode, type Instance } from "../api";
+import { accountKey, api, errText, type AccountRef, type AppInfo, type DeviceCode, type Instance, type LibSkin } from "../api";
+import { SkinCard, SkinLibrary } from "../ui/SkinStudio";
 import { Icon } from "../ui/icons";
 import { Avatar } from "../ui/Avatar";
 import { Modal, useDialog } from "../ui/Dialog";
@@ -98,11 +99,7 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
   const streamer = useStreamer();
   const { uid } = useFriends();
   const [uidCopied, setUidCopied] = useState(false);
-  const [skin, setSkin] = useState<Record<string, string | null>>({});
-  const showSkin = (key: string) => {
-    if (key in skin) return;
-    api.accountSkin(key).then((url) => setSkin((s) => ({ ...s, [key]: url }))).catch(() => setSkin((s) => ({ ...s, [key]: null })));
-  };
+  const [trying, setTrying] = useState<LibSkin | null>(null);
   const dialog = useDialog();
   const [msLogin, setMsLogin] = useState(false);
   const [elyPassword, setElyPassword] = useState(false);
@@ -110,7 +107,6 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
   const [sel, setSel] = useState<string | null>(null);
   const selAcc = accounts.find((a) => accountKey(a) === sel) ?? accounts.find((a) => accountKey(a) === defaultKey) ?? accounts[0];
   const selKey = selAcc ? accountKey(selAcc) : undefined;
-  useEffect(() => { if (selKey) showSkin(selKey); }, [selKey]);
   // В сборке разработчика (dev-launch) Ely.by доступен и без Microsoft, как запуск без входа.
   const verified = info.dev_launch || accounts.some((a) => a.provider === "microsoft" && a.owns_java_edition);
 
@@ -174,6 +170,7 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
         </div>
       ))}
       </section>
+      <SkinLibrary trying={trying} onTry={setTrying} />
       <section className="card" aria-labelledby="acc-add">
         <h2 id="acc-add">{t("Добавить аккаунт")}</h2>
         <div className="acc">
@@ -230,12 +227,7 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
       )}
       </div>
       {selAcc && (
-        <section className="card skincard" aria-label={t("Скин")}>
-          <h2>{t("Скин")} {nick(selAcc.name, streamer)}</h2>
-          {skin[selKey!] === undefined ? <p className="muted"><span className="spinner" /> {t("Загружаем…")}</p>
-            : skin[selKey!] ? <img className="skinfig" src={skin[selKey!]!} alt={t("Скин спереди и сзади")} /> : <p className="muted small">{t("Скина нет, в игре будет стандартный Steve или Alex.")}</p>}
-          <p className="muted small">{selAcc.provider === "elyby" ? t("Скин Ely.by виден только на серверах, которые используют Ely.by. Сменить его можно на ely.by.") : t("Сменить скин можно на minecraft.net.")}</p>
-        </section>
+        <SkinCard account={selAcc} trying={trying} onTry={setTrying} msReady={info.microsoft_configured} />
       )}
       </div>
       {elyPassword && (

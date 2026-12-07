@@ -1289,6 +1289,129 @@ fn open_link(app: tauri::AppHandle, url: String) -> CmdResult<()> {
         .map_err(|e| e.to_string())
 }
 
+// ---------- Skin Studio ----------
+
+fn account_by_key(data: &DataDir, key: &str) -> CmdResult<AccountRef> {
+    AccountStore::new(data, &KeyringStore)
+        .get(key)
+        .map_err(err)?
+        .ok_or_else(|| "Аккаунт не найден".to_string())
+}
+
+/// Скин и плащ аккаунта для 3D-просмотра.
+#[tauri::command]
+async fn skin_textures(
+    state: State<'_, AppState>,
+    key: String,
+) -> CmdResult<axel_core::skin::Textures> {
+    let a = account_by_key(&state.data, &key)?;
+    Ok(axel_core::skin::textures(&state.data, &a).await)
+}
+
+#[tauri::command]
+fn skins_library(state: State<'_, AppState>) -> Vec<axel_core::skin::library::Entry> {
+    axel_core::skin::library::list(&state.data)
+}
+
+#[tauri::command]
+fn skin_add_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<axel_core::skin::library::Entry> {
+    axel_core::skin::library::add_file(&state.data, std::path::Path::new(&path)).map_err(err)
+}
+
+#[tauri::command]
+async fn skin_add_current(
+    state: State<'_, AppState>,
+    key: String,
+) -> CmdResult<axel_core::skin::library::Entry> {
+    let a = account_by_key(&state.data, &key)?;
+    axel_core::skin::add_current(&state.data, &a)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+fn skin_update(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    slim: bool,
+) -> CmdResult<axel_core::skin::library::Entry> {
+    axel_core::skin::library::update(&state.data, &id, &name, slim).map_err(err)
+}
+
+#[tauri::command]
+fn skin_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    axel_core::skin::library::delete(&state.data, &id).map_err(err)
+}
+
+/// Сохранить скин в файл (поделиться или загрузить на ely.by вручную).
+#[tauri::command]
+fn skin_save_file(state: State<'_, AppState>, id: String, path: String) -> CmdResult<()> {
+    axel_core::skin::library::export(&state.data, &id, std::path::Path::new(&path)).map_err(err)
+}
+
+/// Поставить скин на аккаунт Microsoft.
+#[tauri::command]
+async fn skin_apply_microsoft(
+    state: State<'_, AppState>,
+    key: String,
+    id: String,
+) -> CmdResult<axel_core::skin::Textures> {
+    let a = account_by_key(&state.data, &key)?;
+    let (png, slim) = axel_core::skin::library::png(&state.data, &id).map_err(err)?;
+    let store = AccountStore::new(&state.data, &KeyringStore);
+    let a = axel_core::account::microsoft::upload_skin(&store, &a, &png, slim)
+        .await
+        .map_err(err)?;
+    axel_core::skin::forget_cached(&state.data, &a);
+    Ok(axel_core::skin::textures(&state.data, &a).await)
+}
+
+#[derive(Serialize)]
+struct CapeView {
+    id: String,
+    name: String,
+    active: bool,
+    image: Option<String>,
+}
+
+/// Плащи аккаунта Microsoft с картинками.
+#[tauri::command]
+async fn skin_capes(state: State<'_, AppState>, key: String) -> CmdResult<Vec<CapeView>> {
+    let a = account_by_key(&state.data, &key)?;
+    let store = AccountStore::new(&state.data, &KeyringStore);
+    let capes = axel_core::account::microsoft::capes(&store, &a)
+        .await
+        .map_err(err)?;
+    let mut out = Vec::new();
+    for c in capes {
+        out.push(CapeView {
+            image: axel_core::skin::cape_data_url(&c.url).await,
+            id: c.id,
+            name: c.name,
+            active: c.active,
+        });
+    }
+    Ok(out)
+}
+
+/// Надеть плащ Microsoft или снять (`id` пустой).
+#[tauri::command]
+async fn skin_set_cape(
+    state: State<'_, AppState>,
+    key: String,
+    id: Option<String>,
+) -> CmdResult<()> {
+    let a = account_by_key(&state.data, &key)?;
+    let store = AccountStore::new(&state.data, &KeyringStore);
+    axel_core::account::microsoft::set_cape(&store, &a, id.as_deref())
+        .await
+        .map_err(err)
+}
+
 // ---------- Моды, каталог, снимки, импорт ----------
 
 /// Свежий файл OptiFine для версии игры сборки в папке «Загрузки» (скачан после `since_ms`).
@@ -3790,6 +3913,16 @@ pub fn run() {
             instance_shot_preview,
             instance_set_cover_file,
             themes_list,
+            skin_textures,
+            skins_library,
+            skin_add_file,
+            skin_add_current,
+            skin_update,
+            skin_delete,
+            skin_save_file,
+            skin_apply_microsoft,
+            skin_capes,
+            skin_set_cape,
             theme_save,
             theme_delete,
             theme_import,

@@ -11,6 +11,34 @@ import "./fonts";
 import "./styles.css";
 import { startGamepad } from "./gamepad";
 // Кадр «из игры» для превью: небо и трава.
+
+/** Простой скин 64×64 для превью: кожа, рубашка, штаны, глаза. */
+function SKIN(shirt: string, pants: string, hair = "#3b2a1a", slim = false): string {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const g = c.getContext("2d")!;
+  const r = (x: number, y: number, w: number, h: number, col: string) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  r(0, 0, 32, 16, "#c69c6d"); r(8, 0, 8, 8, hair); r(0, 8, 32, 2, hair); r(24, 8, 8, 6, hair);
+  r(9, 12, 2, 1, "#ffffff"); r(10, 12, 1, 1, "#3b5bd6"); r(13, 12, 2, 1, "#ffffff"); r(13, 12, 1, 1, "#3b5bd6"); r(11, 14, 2, 1, "#8a5a3c");
+  r(16, 16, 24, 16, shirt); r(40, 16, 16, 16, "#c69c6d"); r(40, 20, 16, 4, shirt); r(0, 16, 16, 16, pants); r(0, 28, 16, 4, "#555");
+  r(16, 48, 16, 16, pants); r(16, 60, 16, 4, "#555"); r(32, 48, 16, 16, "#c69c6d"); r(32, 52, 16, 4, shirt);
+  if (slim) { g.clearRect(54, 16, 2, 16); g.clearRect(46, 48, 2, 16); }
+  return c.toDataURL("image/png");
+}
+function CAPE(col: string): string {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 32;
+  const g = c.getContext("2d")!;
+  g.fillStyle = col; g.fillRect(0, 0, 22, 17);
+  g.fillStyle = "#ffffff"; g.fillRect(4, 5, 4, 4);
+  return c.toDataURL("image/png");
+}
+let SKINS: { id: string; name: string; slim: boolean; added: number; image: string }[] | null = null;
+const skins = () => (SKINS ??= [
+  { id: "s1", name: "Рыцарь", slim: false, added: 3, image: SKIN("#4a6fa5", "#2d3a55", "#222") },
+  { id: "s2", name: "Лесничая", slim: true, added: 2, image: SKIN("#3e7b3a", "#5a4630", "#a0522d", true) },
+  { id: "s3", name: "Повар", slim: false, added: 1, image: SKIN("#eeeeee", "#333333", "#f0d070") },
+]);
 const SHOT = (sky: string, grass: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="${sky}"/><circle cx="125" cy="22" r="10" fill="#fff8d0"/><path d="M0 62 L40 48 L80 58 L120 44 L160 54 V90 H0Z" fill="${grass}"/></svg>`);
 
 
@@ -87,6 +115,14 @@ mockIPC((cmd, args) => {
     case "plugin:dialog|open": return "/preview/picked.png";
     case "plugin:dialog|save": return "/preview/out.axeltheme";
     case "theme_export": case "theme_import": return a.path ? JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]")[0] ?? null : null;
+    case "skin_textures": return { skin: SKIN("#b8433a", "#3a4a8a"), slim: false, cape: String(a.key).startsWith("ely") ? CAPE("#6a3fb5") : null };
+    case "skins_library": return skins();
+    case "skin_add_file": case "skin_add_current": { const s = { id: `s${Date.now()}`, name: "Новый скин", slim: false, added: Date.now(), image: SKIN("#d08a2a", "#444") }; skins().unshift(s); return s; }
+    case "skin_update": { const s = skins().find((x) => x.id === a.id)!; s.name = String(a.name); s.slim = Boolean(a.slim); return { ...s }; }
+    case "skin_delete": SKINS = skins().filter((x) => x.id !== a.id); return null;
+    case "skin_save_file": case "skin_set_cape": case "open_link": return null;
+    case "skin_apply_microsoft": return { skin: skins().find((x) => x.id === a.id)!.image, slim: skins().find((x) => x.id === a.id)!.slim, cape: null };
+    case "skin_capes": return [{ id: "c1", name: "Migrator", active: true, image: CAPE("#3a8a5a") }, { id: "c2", name: "Vanilla", active: false, image: CAPE("#c0a040") }];
     case "themes_list": return JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]");
     case "theme_save": {
       const list = JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]");

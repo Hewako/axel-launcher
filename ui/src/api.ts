@@ -334,6 +334,16 @@ export const api = {
   instanceShots: (id: string) => invoke<string[]>("instance_shots", { id }),
   instanceShotPreview: (id: string, file: string) => invoke<string>("instance_shot_preview", { id, file }),
   instanceSetCoverFile: (id: string, path: string) => invoke<Instance>("instance_set_cover_file", { id, path }),
+  skinTextures: (key: string) => invoke<SkinTextures>("skin_textures", { key }),
+  skinsLibrary: () => invoke<LibSkin[]>("skins_library"),
+  skinAddFile: (path: string) => invoke<LibSkin>("skin_add_file", { path }),
+  skinAddCurrent: (key: string) => invoke<LibSkin>("skin_add_current", { key }),
+  skinUpdate: (id: string, name: string, slim: boolean) => invoke<LibSkin>("skin_update", { id, name, slim }),
+  skinDelete: (id: string) => invoke<void>("skin_delete", { id }),
+  skinSaveFile: (id: string, path: string) => invoke<void>("skin_save_file", { id, path }),
+  skinApplyMicrosoft: (key: string, id: string) => invoke<SkinTextures>("skin_apply_microsoft", { key, id }),
+  skinCapes: (key: string) => invoke<Cape[]>("skin_capes", { key }),
+  skinSetCape: (key: string, id: string | null) => invoke<void>("skin_set_cape", { key, id }),
   themesList: () => invoke<Theme[]>("themes_list"),
   themeSave: (theme: Theme) => invoke<Theme>("theme_save", { theme }),
   themeDelete: (id: string) => invoke<void>("theme_delete", { id }),
@@ -584,3 +594,10 @@ export interface Theme {
   cursor: string;
   radius: "sharp" | "normal" | "round";
 }
+
+/** Скин и плащ аккаунта (data URL); скина нет — Steve или Alex. */
+export interface SkinTextures { skin?: string | null; slim: boolean; cape?: string | null }
+/** Скин из библиотеки лаунчера. */
+export interface LibSkin { id: string; name: string; slim: boolean; added: number; image: string }
+/** Плащ аккаунта Microsoft. */
+export interface Cape { id: string; name: string; active: boolean; image?: string | null }

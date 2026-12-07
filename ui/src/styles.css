@@ -796,3 +796,22 @@ html[data-cursor] input[type=text], html[data-cursor] input:not([type]), html[da
 .swatch.own { position: relative; overflow: hidden; background: conic-gradient(#ff5a5a, #ffd45a, #5aff8a, #5ac8ff, #a65aff, #ff5a5a); }
 .swatch.own input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
 .swatch.own:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* Skin Studio (ui/SkinView.tsx, ui/SkinStudio.tsx): фигура на CSS 3D и библиотека скинов. */
+.sv { position: relative; perspective: 900px; touch-action: none; cursor: grab; outline-offset: 4px; border-radius: var(--radius-sm); }
+.sv:active { cursor: grabbing; }
+.sv.still { cursor: inherit; pointer-events: none; }
+.sv-stage { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; }
+.sv-group, .sv-part { position: absolute; transform-style: preserve-3d; }
+.sv-part i { position: absolute; image-rendering: pixelated; backface-visibility: hidden; background-repeat: no-repeat; }
+.studio { display: grid; gap: 12px; justify-items: center; }
+.studio .stage { display: grid; place-items: center; width: 100%; padding: 8px 0 4px; border-radius: var(--radius-sm); background: radial-gradient(closest-side, var(--panel2), transparent); }
+.studio .try { justify-self: stretch; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); text-align: left; }
+.studio .try b { font-size: 14px; }
+.studio .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.studio .capes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.skinlib { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.skinlib button.sk { display: grid; justify-items: center; gap: 4px; padding: 8px 4px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel2); min-height: 44px; }
+.skinlib button.sk[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.skinlib button.sk span { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .capes .btn[aria-checked="true"] { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 1px var(--accent) inset; }
