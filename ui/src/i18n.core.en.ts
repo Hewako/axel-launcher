@@ -676,4 +676,7 @@ export const CORE_EN: Record<string, string> = {
   "Неверный размер плаща": "Invalid cape size",
   "У аккаунта нет своего скина": "This account has no skin of its own",
   "Аккаунт не найден": "Account not found",
+  "новости Minecraft": "Minecraft news",
+  "новости": "news",
+  "Неизвестная новость": "Unknown news item",
 };

@@ -36,6 +36,7 @@ pub mod metered;
 pub mod mods;
 pub mod nbt;
 pub mod net;
+pub mod news;
 pub mod notes;
 pub mod optifine;
 pub mod options;

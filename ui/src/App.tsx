@@ -28,11 +28,12 @@ import { useGameWindow } from "./ui/GameWindow";
 import { src, syncLang, t, takeResume } from "./i18n";
 import { ALT, MOD, isMod } from "./keys";
 import { Friends } from "./screens/Friends";
+import { News } from "./screens/News";
 import { startFriendsPolling, useFriends } from "./friends";
 import { applyTheme, inkFor, reloadThemes, themeAccent } from "./theme";
 
 /** Профиль с вкладками или один из общих экранов, открытых с рельсы. */
-type Screen = "profile" | "all" | "catalog" | "friends" | "logs" | "accounts" | "settings" | "new";
+type Screen = "profile" | "all" | "catalog" | "friends" | "news" | "logs" | "accounts" | "settings" | "new";
 
 /** Акцентный цвет, масштаб и плотность интерфейса из настроек. */
 const FONTS: Record<string, string> = {
@@ -274,6 +275,8 @@ function Shell() {
           onClick={() => { setCatalogFromProfile(false); setScreen("catalog"); }}><Icon name="search" size={20} /><span className="rail-lbl" aria-hidden>{t("Каталог")}</span></button>
         <button className={`rail-btn ${screen === "friends" ? "on" : ""}`} aria-label={t("Друзья{0}", friendsBadge ? t(": новых {0}", friendsBadge) : "")} title={t("Друзья")} aria-current={screen === "friends" ? "page" : undefined}
           onClick={() => setScreen("friends")}><Icon name="users" size={20} />{friendsBadge > 0 && <span className="adot" aria-hidden />}<span className="rail-lbl" aria-hidden>{t("Друзья")}</span></button>
+        <button className={`rail-btn ${screen === "news" ? "on" : ""}`} aria-label={t("Новости")} title={t("Новости")} aria-current={screen === "news" ? "page" : undefined}
+          onClick={() => setScreen("news")}><Icon name="news" size={20} /><span className="rail-lbl" aria-hidden>{t("Новости")}</span></button>
         <div className="rail-space" />
         <div className="rail-div" aria-hidden />
         <div className="rail-tools">
@@ -319,6 +322,7 @@ function Shell() {
               onBack={catalogFromProfile ? () => setScreen("profile") : undefined} />
           )}
           {screen === "friends" && <Friends />}
+          {screen === "news" && <News instances={instances} />}
           {screen === "logs" && <Logs instances={instances} states={states} id={selectedId} onPick={setSelectedId} />}
           {screen === "accounts" && <Accounts info={info} accounts={accounts} defaultKey={defaultKey} onChanged={refreshAccounts} instances={instances} onInstance={(i) => setInstances((list) => list.map((x) => (x.id === i.id ? i : x)))} />}
           {screen === "new" && (

@@ -334,6 +334,9 @@ export const api = {
   instanceShots: (id: string) => invoke<string[]>("instance_shots", { id }),
   instanceShotPreview: (id: string, file: string) => invoke<string>("instance_shot_preview", { id, file }),
   instanceSetCoverFile: (id: string, path: string) => invoke<Instance>("instance_set_cover_file", { id, path }),
+  newsMinecraft: () => invoke<NewsEntry[]>("news_minecraft"),
+  newsMinecraftBody: (id: string) => invoke<NewsBody>("news_minecraft_body", { id }),
+  newsAxel: () => invoke<string>("news_axel"),
   skinTextures: (key: string) => invoke<SkinTextures>("skin_textures", { key }),
   skinsLibrary: () => invoke<LibSkin[]>("skins_library"),
   skinAddFile: (path: string) => invoke<LibSkin>("skin_add_file", { path }),
@@ -601,3 +604,7 @@ export interface SkinTextures { skin?: string | null; slim: boolean; cape?: stri
 export interface LibSkin { id: string; name: string; slim: boolean; added: number; image: string }
 /** Плащ аккаунта Microsoft. */
 export interface Cape { id: string; name: string; active: boolean; image?: string | null }
+
+/** Выпуск или снапшот Minecraft. */
+export interface NewsEntry { id: string; title: string; version: string; kind: "release" | "snapshot"; date: string; short: string }
+export interface NewsBody { text: string; image?: string | null }

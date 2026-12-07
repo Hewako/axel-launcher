@@ -1289,6 +1289,29 @@ fn open_link(app: tauri::AppHandle, url: String) -> CmdResult<()> {
         .map_err(|e| e.to_string())
 }
 
+// ---------- Новости ----------
+
+#[tauri::command]
+async fn news_minecraft(state: State<'_, AppState>) -> CmdResult<Vec<axel_core::news::Entry>> {
+    axel_core::news::minecraft(&state.data).await.map_err(err)
+}
+
+#[tauri::command]
+async fn news_minecraft_body(
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<axel_core::news::Body> {
+    axel_core::news::minecraft_body(&state.data, &id)
+        .await
+        .map_err(err)
+}
+
+/// Что нового в Axel': CHANGELOG.md, вшитый в программу (работает без сети).
+#[tauri::command]
+fn news_axel() -> &'static str {
+    include_str!("../../../CHANGELOG.md")
+}
+
 // ---------- Skin Studio ----------
 
 fn account_by_key(data: &DataDir, key: &str) -> CmdResult<AccountRef> {
@@ -3914,6 +3937,9 @@ pub fn run() {
             instance_set_cover_file,
             themes_list,
             skin_textures,
+            news_minecraft,
+            news_minecraft_body,
+            news_axel,
             skins_library,
             skin_add_file,
             skin_add_current,

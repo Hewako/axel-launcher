@@ -36,10 +36,14 @@ fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 pub(crate) fn data_url(png: &[u8]) -> String {
+    data_url_of("image/png", png)
+}
+
+pub(crate) fn data_url_of(mime: &str, bytes: &[u8]) -> String {
     use base64::Engine as _;
     format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(png)
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
     )
 }
 

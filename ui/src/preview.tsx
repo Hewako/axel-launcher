@@ -115,6 +115,13 @@ mockIPC((cmd, args) => {
     case "plugin:dialog|open": return "/preview/picked.png";
     case "plugin:dialog|save": return "/preview/out.axeltheme";
     case "theme_export": case "theme_import": return a.path ? JSON.parse(localStorage.getItem("axel.preview.themes") ?? "[]")[0] ?? null : null;
+    case "news_minecraft": return [
+      { id: "26-4-release-candidate-1", title: "Minecraft 26.4 Release Candidate 1", version: "26.4-rc-1", kind: "snapshot", date: "2026-12-03T12:29:10.000Z", short: "Today we're shipping the first release candidate for 26.4, the Deep Freeze game drop! We've fixed a few more bugs.\nHappy mining!" },
+      { id: "26-3", title: "Minecraft Java Edition 26.3", version: "26.3", kind: "release", date: "2026-10-14T09:00:00.000Z", short: "The Copper Age game drop is here: copper golems, copper chests and new decorations." },
+      { id: "26-3-snapshot-6", title: "Minecraft 26.3 Snapshot 6", version: "26.3-snapshot-6", kind: "snapshot", date: "2026-09-24T14:00:00.000Z", short: "More fixes and tweaks to copper golems." },
+    ];
+    case "news_minecraft_body": return { text: "Today we're shipping the first release candidate for 26.4, the Deep Freeze game drop!\n\nHappy mining!\n\nTechnical Changes\n• The Data Pack version is now 129.0\n\nFixed bugs in 26.4 Release Candidate 1\n• MC-313660 - Breaking a straw bed now plays the right sound\n• MC-313701 - The server becomes unresponsive when dispensers shoot projectiles with very high power", image: SHOT("#9fd3f0", "#e8f4ff") };
+    case "news_axel": return "# Что нового в Axel'\n\n## 1.3.6-d (07.12.2026)\n\n### Изменено\n\n- **Помощник Mod Doctor понимает названия предметов.** Он берёт настоящие названия из файлов игры.\n- **Понятные карточки крафта.** Например «Крафт: 1 × Земля → 4 × Палка».\n\n## 1.3.5-d (07.12.2026)\n\n### Добавлено\n\n- **Помощник Mod Doctor.** На подвкладке `Моды → Помощник` можно спросить обычными словами.\n";
     case "skin_textures": return { skin: SKIN("#b8433a", "#3a4a8a"), slim: false, cape: String(a.key).startsWith("ely") ? CAPE("#6a3fb5") : null };
     case "skins_library": return skins();
     case "skin_add_file": case "skin_add_current": { const s = { id: `s${Date.now()}`, name: "Новый скин", slim: false, added: Date.now(), image: SKIN("#d08a2a", "#444") }; skins().unshift(s); return s; }
