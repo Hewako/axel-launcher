@@ -5,6 +5,7 @@ import { Modal, useDialog } from "../ui/Dialog";
 import type { LaunchState } from "../launches";
 import { LogView } from "../ui/LogView";
 import { CrashCard } from "../ui/CrashCard";
+import { Smoothness } from "../ui/Smoothness";
 import { Icon } from "../ui/icons";
 import { t, tc } from "../i18n";
 import { clearNotes, useNotes } from "../notify";
@@ -119,6 +120,7 @@ export function Logs({ instances, states, id, onPick }: { instances: Instance[];
           {run?.outcome === "failed_to_start" && !live && (
             <div className="alert err"><div className="h">{t("Запуск не начался")}</div><span style={{ userSelect: "text" }}>{tc(run.message)}</span></div>
           )}
+          {run && !live && run.outcome !== "failed_to_start" && <Smoothness id={run.id} at={run.at} />}
           <section className="card">
             <h2>{t("Лог запуска")}{run ? `, ${when(run.at)}` : ""}{inst && !filter ? ` · ${inst.name}` : ""}</h2>
             {live && state ? <LogView lines={state.logs} /> : file ? <LogView lines={file} follow={false} /> : <p className="muted">{err || <><span className="spinner" /> {t("Загружаем лог…")}</>}</p>}

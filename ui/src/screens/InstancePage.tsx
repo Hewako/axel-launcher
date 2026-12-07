@@ -151,6 +151,8 @@ function LaunchTab({ inst, accounts, onChanged }: { inst: Instance; accounts: Ac
     }).catch(() => setData(null));
   }, [inst.id]);
   useEffect(load, [load]);
+  const [suggested, setSuggested] = useState<number | null>(null);
+  useEffect(() => { api.memorySuggestion(inst.id).then(setSuggested).catch(() => setSuggested(null)); }, [inst.id]);
   useEffect(() => { api.previewCommand(inst.id).then(setPreview).catch((e) => setPreview(errText(e))); }, [inst.id, inst.settings, data]);
   const maxForAdvice = draft.max_memory_mb ?? inst.pack_settings.max_memory_mb ?? data?.global.max_memory_mb ?? 4096;
   useEffect(() => {
@@ -210,7 +212,13 @@ function LaunchTab({ inst, accounts, onChanged }: { inst: Instance; accounts: Ac
                 {data.memory_range && <span className="muted small">{t("Без предупреждений: {0}–{1} ГБ (зелёная полоса)", Math.round(data.memory_range[0] / 1024), Math.round(data.memory_range[1] / 1024))}</span>}
               </div>
               <MemSlider value={Math.min(max.value, ceiling)} max={ceiling} band={data.memory_range} onChange={(mb) => setDraft({ ...draft, max_memory_mb: mb, min_memory_mb: undefined })} />
-              {inst.pack_settings.max_memory_mb ? <span className="muted small">{t(" Модпак рекомендует {0} МБ.", inst.pack_settings.max_memory_mb).trim()}</span> : null}
+              {inst.pack_settings.max_memory_mb ? <span className="muted small">{t(" Модпак рекомендует {0} МБ.", inst.pack_settings.max_memory_mb).trim()}</span>
+                : suggested && suggested !== max.value ? (
+                  <span className="muted small row" style={{ gap: 8 }}>
+                    {t("По модам и памяти компьютера подойдёт {0} ГБ", (suggested / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 }))}
+                    <button className="btn link" onClick={() => setDraft({ ...draft, max_memory_mb: suggested, min_memory_mb: undefined })}>{t("Поставить")}</button>
+                  </span>
+                ) : null}
               {advice.map((a) => <span key={a} className="small" style={{ color: "var(--warn)" }}><Icon name="warn" size={14} /> {tc(a)}</span>)}
             </div>
             <SourceTag source={max.source} onReset={() => setDraft({ ...draft, max_memory_mb: undefined, min_memory_mb: undefined })} />

@@ -186,8 +186,8 @@ mockIPC((cmd, args) => {
     case "server_set_tags": return null;
     case "disk_usage": return { total: 1_480_000_000, parts: [{ label: "Миры", size: 820_000_000 }, { label: "Моды", size: 410_000_000 }, { label: "Ресурспаки и шейдеры", size: 160_000_000 }, { label: "Снимки модов", size: 70_000_000 }, { label: "Скриншоты", size: 20_000_000 }] };
     case "list_accounts": return withAccount ? [{ provider: "microsoft", uuid: "0123", name: "Steve_Builder", owns_java_edition: true, checked_at: now }, ...(params.has("ely") ? [{ provider: "elyby", uuid: "0456", name: "Alex_Ely", owns_java_edition: false, checked_at: now }] : [])] : [];
-    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 2048, check_launcher_updates: true, check_mod_updates: true, update_java: true, traffic_saver: "auto", shared_options: ["controls", "sound"], trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
-    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 0, check_launcher_updates: true, check_mod_updates: true, update_java: true, traffic_saver: "auto", shared_options: ["controls", "sound"], trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
+    case "global_settings": return { launch: {}, theme: params.get("theme") ?? "dark", streamer_mode: false, language: params.get("lang") ?? "ru", ui_scale: 100, compact: false, font: "system", first_run_done: !params.has("firstrun"), backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 2048, check_launcher_updates: true, check_mod_updates: true, update_java: true, watch_smoothness: true, traffic_saver: "auto", shared_options: ["controls", "sound"], trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
+    case "global_settings_default": return { launch: {}, theme: "dark", streamer_mode: false, language: "ru", ui_scale: 100, compact: false, font: "system", first_run_done: false, backup_before_risky_launch: true, backup_after_exit: false, backup_every_days: 0, backup_copy_every: 1, download_limit_kbps: 0, check_launcher_updates: true, check_mod_updates: true, update_java: true, watch_smoothness: true, traffic_saver: "auto", shared_options: ["controls", "sound"], trash_days: 30, system_notifications: true, notification_sound: true, on_game_start: "ask", update_channel: "stable", show_presence: true };
     case "save_global_settings": return null;
     case "launch_settings": {
       const i = instances.find((x) => x.id === a.id)!;
@@ -225,6 +225,18 @@ mockIPC((cmd, args) => {
       same: ["Mod Menu", "Cloth Config"], missing: [{ file_name: "indium.jar", title: "Indium" }], unknown: [{ file_name: "my-tweaks.jar", title: "My Tweaks" }] };
     case "migrate_apply": return { ...instances[0], id: "mig", name: a.name, game_version: (a.plan as { game_version: string }).game_version };
     case "list_versions": return { versions: [{ id: "26.4-snapshot-2", type: "snapshot", releaseTime: "2026-11-12T10:00:00+00:00" }, { id: "26.3", type: "release", releaseTime: "2026-10-14T10:00:00+00:00" }, { id: "26.2", type: "release", releaseTime: "2026-07-01T10:00:00+00:00" }, { id: "1.21.11", type: "release", releaseTime: "2025-12-09T10:00:00+00:00" }, { id: "b1.7.3", type: "old_beta", releaseTime: "2011-07-08T10:00:00+00:00" }], latest_release: "26.3", offline: false };
+    case "memory_suggestion": return 8192;
+    case "smoothness_get": {
+      const secs = 8040, n = 600;
+      const points = Array.from({ length: n }, (_, i) => {
+        const tt = Math.round((i / n) * secs);
+        const dip = i === 212 || i === 390 || i === 391 ? 14 : 0;
+        return { t: tt, fps: dip || Math.round(118 + 14 * Math.sin(i / 17) + (i % 7)), heap: Math.round(2400 + 1500 * ((i * 37) % 100) / 100 + (i > 380 && i < 395 ? 900 : 0)), ram: 5000 + (i % 40) * 5, cpu: 140 + (i % 9) * 6 };
+      });
+      return { at: 0, secs, points, fps_avg: 121, fps_low: 41, heap_max_mb: 4096, heap_peak_mb: 3980, ram_peak_mb: 5222,
+        stutters: [{ t: 2848, fps: 14, cause: "gc" }, { t: 5226, fps: 14, cause: "memory" }],
+        hints: ["Игре не хватало памяти: прибавьте ей 1–2 ГБ во вкладке «Запуск и память»", "Часть подтормаживаний без явной причины: так бывает при подгрузке новых мест или из-за тяжёлых модов"] };
+    }
     case "launch_history": {
       if (params.has("nolaunch")) return [];
       const now = Math.floor(Date.now() / 1000);

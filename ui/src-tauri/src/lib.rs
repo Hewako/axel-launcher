@@ -349,6 +349,48 @@ fn launch_history(state: State<AppState>) -> CmdResult<Vec<LaunchRun>> {
     Ok(runs)
 }
 
+/// Отчёт о плавности игры для запуска `at` (нет отчёта — `None`).
+#[tauri::command]
+fn smoothness_get(
+    state: State<AppState>,
+    id: String,
+    at: u64,
+) -> CmdResult<Option<axel_core::launch::smooth::Report>> {
+    let dir = InstanceStore::new(state.data.clone())
+        .dir(&id)
+        .map_err(err)?;
+    Ok(axel_core::launch::smooth::get(&dir, at))
+}
+
+/// Сколько памяти советовать сборке, МБ: по модам, ОЗУ и последней игре.
+#[tauri::command]
+fn memory_suggestion(state: State<AppState>, id: String) -> CmdResult<u32> {
+    use axel_core::launch::smooth;
+    let store = InstanceStore::new(state.data.clone());
+    let inst = store.get(&id).map_err(err)?;
+    let mods = store
+        .game_dir(&id)
+        .ok()
+        .and_then(|g| std::fs::read_dir(g.join("mods")).ok())
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".jar"))
+                .count()
+        })
+        .unwrap_or(0);
+    let dir = store.dir(&id).map_err(err)?;
+    let last = smooth::list(&dir)
+        .into_iter()
+        .max()
+        .and_then(|at| smooth::get(&dir, at));
+    Ok(smooth::suggest_memory_mb(
+        mods,
+        inst.loader == axel_core::loader::LoaderKind::Vanilla,
+        axel_core::settings::total_memory_mb(),
+        last.as_ref(),
+    ))
+}
+
 #[tauri::command]
 fn list_instances(state: State<AppState>) -> CmdResult<InstanceList> {
     let store = InstanceStore::new(state.data.clone());
@@ -3948,6 +3990,8 @@ pub fn run() {
             skin_save_file,
             skin_apply_microsoft,
             skin_capes,
+            smoothness_get,
+            memory_suggestion,
             skin_set_cape,
             theme_save,
             theme_delete,

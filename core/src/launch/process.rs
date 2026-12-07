@@ -53,6 +53,12 @@ pub struct ExitInfo {
     /// Сколько секунд заняла подготовка до старта игры (заполняет сценарий запуска).
     #[serde(default)]
     pub prepare_secs: Option<u64>,
+    /// Замеры раз в 5 секунд: (секунда от старта, память МБ, процессор %). Для графика после игры.
+    #[serde(skip)]
+    pub usage_series: Vec<(u64, u64, u32)>,
+    /// Файл замеров агента плавности (заполняет сценарий запуска).
+    #[serde(skip)]
+    pub smooth_samples: Option<PathBuf>,
 }
 
 /// Запущенная игра: ожидание завершения и остановка.
@@ -227,9 +233,11 @@ pub async fn spawn(
     // процесс уже не спросить — храним последнее значение).
     let peak = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let cpu_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let series: Arc<Mutex<Vec<(u64, u64, u32)>>> = Arc::default();
     let sampler = pid.map(|pid| {
-        let (peak, cpu_ms) = (peak.clone(), cpu_ms.clone());
+        let (peak, cpu_ms, series) = (peak.clone(), cpu_ms.clone(), series.clone());
         tokio::spawn(async move {
+            let mut last: Option<(f64, f64)> = None; // (секунда, время процессора)
             loop {
                 if let Some((mb, cpu)) = tokio::task::spawn_blocking(move || usage(pid))
                     .await
@@ -238,6 +246,18 @@ pub async fn spawn(
                 {
                     peak.fetch_max(mb, std::sync::atomic::Ordering::Relaxed);
                     cpu_ms.store((cpu * 1000.0) as u64, std::sync::atomic::Ordering::Relaxed);
+                    let now = started.elapsed().as_secs_f64();
+                    let pct = last.filter(|(t, _)| now - t >= 1.0).map_or(0, |(t, c)| {
+                        ((cpu - c).max(0.0) / (now - t) * 100.0).round() as u32
+                    });
+                    last = Some((now, cpu));
+                    let mut v = series.lock().unwrap_or_else(|p| p.into_inner());
+                    // shortcut: 5-секундный шаг, 2 часа = 1440 точек; дольше — прореживаем вдвое.
+                    if v.len() >= 1440 {
+                        let kept: Vec<_> = v.iter().step_by(2).copied().collect();
+                        *v = kept;
+                    }
+                    v.push((now as u64, mb, pct));
                 }
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
@@ -309,6 +329,8 @@ pub async fn spawn(
                 (cpu > 0.0 && secs >= 1.0).then(|| (cpu / secs * 100.0).round() as u32)
             },
             prepare_secs: None,
+            smooth_samples: None,
+            usage_series: std::mem::take(&mut *series.lock().unwrap_or_else(|p| p.into_inner())),
         })
     });
 

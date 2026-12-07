@@ -37,6 +37,20 @@ export interface LaunchOverrides {
 /** Запуск из журнала: профиль + итог. */
 export type LaunchRun = LastLaunch & { id: string };
 
+/** Отчёт «Плавность игры» после запуска (core::launch::smooth::Report). */
+export interface SmoothReport {
+  at: number;
+  secs: number;
+  points: { t: number; fps?: number; heap?: number; ram?: number; cpu?: number }[];
+  fps_avg?: number;
+  fps_low?: number;
+  heap_max_mb?: number;
+  heap_peak_mb?: number;
+  ram_peak_mb?: number;
+  stutters: { t: number; fps: number; cause: "gc" | "memory" | "cpu" | "other" }[];
+  hints: string[];
+}
+
 /** Новая версия Axel' на GitHub (core::updates::Release). download_url — файл для этой системы. */
 export interface LauncherRelease { version: string; url: string; notes: string; download_url?: string | null }
 
@@ -178,7 +192,7 @@ export type SharedPart = "controls" | "sound" | "language" | "resourcepacks";
 export interface GlobalSettings {
   launch: LaunchOverrides; theme: string; streamer_mode: boolean; default_account?: string;
   language: string; accent?: string; ui_scale: number; compact: boolean; font: string; first_run_done: boolean;
-  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; update_java: boolean; traffic_saver: TrafficSaver; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
+  backup_before_risky_launch: boolean; backup_after_exit: boolean; backup_every_days: number; backup_copy_every: number; backup_copy_dir?: string; download_limit_kbps: number; check_launcher_updates: boolean; check_mod_updates: boolean; update_java: boolean; watch_smoothness: boolean; traffic_saver: TrafficSaver; shared_options: SharedPart[]; trash_days: number; system_notifications: boolean; notification_sound: boolean; on_game_start: string; update_channel: string; show_presence: boolean;
 }
 export interface WorldBackup { world: string; file: string; size: number; created_at: number }
 /** Строка различия: что, в первом профиле, во втором. */
@@ -345,6 +359,8 @@ export const api = {
   skinDelete: (id: string) => invoke<void>("skin_delete", { id }),
   skinSaveFile: (id: string, path: string) => invoke<void>("skin_save_file", { id, path }),
   skinApplyMicrosoft: (key: string, id: string) => invoke<SkinTextures>("skin_apply_microsoft", { key, id }),
+  smoothnessGet: (id: string, at: number) => invoke<SmoothReport | null>("smoothness_get", { id, at }),
+  memorySuggestion: (id: string) => invoke<number>("memory_suggestion", { id }),
   skinCapes: (key: string) => invoke<Cape[]>("skin_capes", { key }),
   skinSetCape: (key: string, id: string | null) => invoke<void>("skin_set_cape", { key, id }),
   themesList: () => invoke<Theme[]>("themes_list"),

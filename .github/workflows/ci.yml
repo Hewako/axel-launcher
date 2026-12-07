@@ -50,6 +50,22 @@ jobs:
           npm run i18n:check
           npm run ipc:check
 
+      # Агент «Следить за плавностью игры» лежит в репозитории готовым jar: проверяем, что он
+      # собран из agent/src, а не подменён. Created-By в манифесте зависит от сборки Java,
+      # поэтому сравниваются классы и строки Premain/Agent.
+      - name: Агент плавности собран из исходника (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          w="$RUNNER_TEMP/agent"; mkdir -p "$w/old" "$w/new"
+          unzip -q core/assets/axel-agent.jar -d "$w/old"
+          JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}" sh agent/build.sh
+          unzip -q core/assets/axel-agent.jar -d "$w/new"
+          diff -r "$w/old/axel" "$w/new/axel"
+          diff <(grep -v '^Created-By' "$w/old/META-INF/MANIFEST.MF") <(grep -v '^Created-By' "$w/new/META-INF/MANIFEST.MF")
+          test -z "$(find "$w/new" -type f ! -path '*/axel/*' ! -name MANIFEST.MF)"
+        shell: bash
+
       - name: cargo fmt
         run: cargo fmt --all --check
 

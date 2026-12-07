@@ -5,6 +5,7 @@ pub mod args;
 pub mod hooks;
 pub mod log4j;
 pub mod process;
+pub mod smooth;
 
 use crate::account::{self, AccountRef, AccountStore, Provider, SecretStore};
 use crate::download::{Cancel, Verify};
@@ -424,6 +425,9 @@ pub async fn launch(
         },
     };
     let _ = store.record_launch(instance_id, &last);
+    if let Ok(info) = &result {
+        save_smoothness(data, &store, instance_id, started_at, info);
+    }
     // Вечный журнал сессий для статистики и падений в истории (1.2.0). Мир — тот, в который
     // играли в эту сессию: время последней игры в его level.dat не раньше начала запуска.
     let world = store.game_dir(instance_id).ok().and_then(|g| {
@@ -731,6 +735,19 @@ async fn run(
     // Опасные или невозможные значения могли попасть в файлы сборки в обход проверки
     // (импорт чужого инстанса, ручная правка) — с ними не запускаем, а говорим, что исправить.
     crate::settings::check_resolved(&resolved, crate::settings::total_memory_mb())?;
+    // «Следить за плавностью игры»: агент Axel' читает FPS только у сборок с загрузчиком.
+    // Не удалось положить файл агента — играем без него (без файла JVM не запустится).
+    let mut jvm_args = resolved.jvm_args.value.clone();
+    let smooth_samples = (global.watch_smoothness
+        && inst.loader != crate::loader::LoaderKind::Vanilla)
+        .then(|| smooth::ensure_agent(data).ok())
+        .flatten()
+        .map(|agent| {
+            let samples = smooth::samples_path(data, &inst.id);
+            let _ = std::fs::remove_file(&samples);
+            jvm_args.insert(0, smooth::jvm_arg(&agent, &samples));
+            samples
+        });
     let spec = LaunchSpec {
         installed: &installed,
         java: &java.install.path,
@@ -739,7 +756,7 @@ async fn run(
         env: Environment::current(),
         min_memory_mb: resolved.min_memory_mb.value,
         max_memory_mb: resolved.max_memory_mb.value,
-        extra_jvm_args: resolved.jvm_args.value.clone(),
+        extra_jvm_args: jvm_args,
         resolution: resolved.resolution.value,
         extra_game_args: resolved.game_args.value.clone(),
         extra_env: resolved.env.value.clone().into_iter().collect(),
@@ -925,6 +942,7 @@ async fn run(
     let prepare_secs = prepare_started.elapsed().as_secs();
     let mut info = proc.wait().await?;
     info.prepare_secs = Some(prepare_secs);
+    info.smooth_samples = smooth_samples;
     let after = hooks.as_ref().and_then(|h| {
         if info.crashed {
             h.post_crash.as_deref()
@@ -983,6 +1001,26 @@ async fn run(
         info: Box::new(info.clone()),
     });
     Ok(info)
+}
+
+/// Отчёт о плавности после игры: график, подтормаживания, подсказки. Файл замеров агента
+/// удаляется. Короткие запуски (меньше минуты) не сохраняются.
+fn save_smoothness(data: &DataDir, store: &InstanceStore, id: &str, at: u64, info: &ExitInfo) {
+    let csv = info
+        .smooth_samples
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok());
+    if let Some(p) = &info.smooth_samples {
+        let _ = std::fs::remove_file(p);
+    }
+    let watch = GlobalSettings::load(data).is_ok_and(|g| g.watch_smoothness);
+    if !watch || info.duration_secs < 60 || info.usage_series.len() < 2 && csv.is_none() {
+        return;
+    }
+    let report = smooth::build(at, info.duration_secs, csv.as_deref(), &info.usage_series);
+    if let Ok(dir) = store.dir(id) {
+        let _ = smooth::save(&dir, &report);
+    }
 }
 
 /// Итоговая команда запуска без запуска и без скачивания (кроме метаданных): для вкладки

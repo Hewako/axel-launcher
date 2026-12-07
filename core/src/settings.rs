@@ -435,6 +435,9 @@ pub struct GlobalSettings {
     /// Раз в неделю тихо обновлять Java, которую скачал Axel' (в пределах той же версии).
     #[serde(default = "yes")]
     pub update_java: bool,
+    /// «Следить за плавностью игры»: агент пишет FPS, память и сборку мусора, после игры — график.
+    #[serde(default = "yes")]
+    pub watch_smoothness: bool,
     /// Экономия трафика: выключена, на мобильном интернете (по умолчанию) или всегда.
     #[serde(default)]
     pub traffic_saver: crate::metered::TrafficSaver,
@@ -522,6 +525,7 @@ impl Default for GlobalSettings {
             check_launcher_updates: true,
             check_mod_updates: true,
             update_java: true,
+            watch_smoothness: true,
             traffic_saver: crate::metered::TrafficSaver::Auto,
             shared_options: Vec::new(),
             trash_days: default_trash_days(),

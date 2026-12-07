@@ -240,6 +240,9 @@ export function Settings({ info, theme, onTheme, onAppearance, release, initialS
         <Row label={t("Обновлять скачанную Java")} hint={t("раз в неделю, только когда игра закрыта; версия Java не меняется, приходят исправления")} reset={reset("update_java")}>
           <label className="row"><input type="checkbox" checked={s.update_java} onChange={(e) => setS({ ...s, update_java: e.target.checked })} /></label>
         </Row>
+        <Row label={t("Следить за плавностью игры")} hint={t("После игры покажет, были ли подтормаживания и что могло их вызвать")} reset={reset("watch_smoothness")}>
+          <label className="row"><input type="checkbox" checked={s.watch_smoothness} onChange={(e) => setS({ ...s, watch_smoothness: e.target.checked })} /></label>
+        </Row>
         <Row label={t("Общие настройки игры")} hint={t("одинаковые во всех сборках: поменяли в одной, другие возьмут при запуске")} reset={s.shared_options.length ? () => setS({ ...s, shared_options: [] }) : undefined}>
           <div className="stack" style={{ gap: 4 }}>
             {([["controls", t("Управление: клавиши и мышь")], ["sound", t("Звук")], ["language", t("Язык игры")], ["resourcepacks", t("Ресурспаки")]] as [SharedPart, string][]).map(([v, l]) => (
