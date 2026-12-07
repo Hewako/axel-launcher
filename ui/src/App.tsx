@@ -54,7 +54,14 @@ export function applyAppearance(g: Pick<GlobalSettings, "accent" | "ui_scale" | 
     root.style.removeProperty("--accent");
     root.style.removeProperty("--accent-ink");
   }
-  root.style.setProperty("zoom", `${(g.ui_scale || 100) / 100}`);
+  // Масштаб окна, как ⌘+ в браузере: CSS zoom в WebKit растягивал 100vh, и низ окна уезжал за край.
+  const scale = (g.ui_scale || 100) / 100;
+  root.style.removeProperty("zoom");
+  try {
+    getCurrentWebview().setZoom(scale).catch(() => root.style.setProperty("zoom", `${scale}`));
+  } catch {
+    root.style.setProperty("zoom", `${scale}`); // предпросмотр в браузере, без Tauri
+  }
   root.dataset.density = g.compact ? "compact" : "normal";
 }
 
