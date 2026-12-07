@@ -101,6 +101,32 @@ jobs:
         working-directory: ui
         run: npm ci
 
+      # Постоянная подпись для macOS: свой сертификат «Axel Launcher» (не Apple). По нему macOS
+      # узнаёт лаунчер после обновлений, и доступ к связке ключей не спрашивается заново.
+      # Нет секрета (форк) — остаётся подпись без сертификата ("-" в tauri.conf.json).
+      - name: Сертификат подписи (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT: ${{ secrets.AXEL_MACOS_CERT }}
+          CERT_PASSWORD: ${{ secrets.AXEL_MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$CERT" ] || { echo "Сертификата нет, подпись без него"; exit 0; }
+          kc="$RUNNER_TEMP/axel-sign.keychain-db"
+          kp="$(openssl rand -hex 24)"
+          p12="$RUNNER_TEMP/axel-sign.p12"
+          printf '%s' "$CERT" | base64 --decode > "$p12"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings -t 7200 -u "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          security import "$p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kp" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$kc" | grep -q '"Axel Launcher"'
+          echo "APPLE_SIGNING_IDENTITY=Axel Launcher" >> "$GITHUB_ENV"
+
       - name: Сборка Axel Launcher Dev
         working-directory: ui
         shell: bash
@@ -115,6 +141,18 @@ jobs:
           echo '{"productName":"Axel Launcher Dev","identifier":"com.axel.launcher.dev","bundle":{"createUpdaterArtifacts":true,"windows":{"nsis":{"installerHooks":"installer/hooks-dev.nsh"}}}}' > dev-config.json
           # shellcheck disable=SC2086
           npm run tauri build -- --debug --features dev-launch --config dev-config.json $ARGS
+
+      - name: Проверка подписи (macOS)
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        shell: bash
+        env:
+          OUT: ${{ matrix.out }}
+        run: |
+          set -euo pipefail
+          app="$(ls -d "$OUT"/macos/*.app)"
+          codesign --verify --deep --strict "$app"
+          codesign -dvv "$app" 2>&1 | grep -q '^Authority=Axel Launcher$'
+          codesign -dr - "$app" 2>&1 | grep 'certificate root'
 
       - name: Файлы сборки
         shell: bash
