@@ -171,9 +171,30 @@ const KEYRING_SERVICE: &str = "axel-launcher";
 /// Прежнее имя службы (лаунчер назывался Quarry): входы оттуда переносятся при первом чтении.
 const OLD_KEYRING_SERVICE: &str = "quarry-launcher";
 
+/// Системное хранилище: связка ключей macOS, диспетчер учётных данных Windows, Secret Service.
 pub struct KeyringStore;
 
+/// В Windows одна запись вмещает 2560 байт, а текст хранится в UTF-16: не больше 1280 символов.
+/// Токены Microsoft длиннее, поэтому там секрет делится на части. На macOS и Linux предела нет,
+/// и секрет лежит одной записью: каждая лишняя запись в связке ключей — лишний вопрос о доступе.
+const KEYRING_LIMIT: usize = if cfg!(windows) { 1200 } else { usize::MAX };
+
 impl SecretStore for KeyringStore {
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        Chunked(&RawKeyring, KEYRING_LIMIT).get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<()> {
+        Chunked(&RawKeyring, KEYRING_LIMIT).set(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<()> {
+        Chunked(&RawKeyring, KEYRING_LIMIT).delete(key)
+    }
+}
+
+/// Одна запись хранилища ОС как есть.
+struct RawKeyring;
+
+impl SecretStore for RawKeyring {
     fn get(&self, key: &str) -> Result<Option<String>> {
         let entry = keyring::Entry::new(KEYRING_SERVICE, key).map_err(keyring_err)?;
         match entry.get_password() {
@@ -211,6 +232,81 @@ impl SecretStore for KeyringStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(keyring_err(e)),
         }
+    }
+}
+
+/// Длинный секрет частями: в основной записи `axel-parts:N`, сами части в `<ключ>#1`…`<ключ>#N`.
+struct Chunked<'a>(&'a dyn SecretStore, usize);
+
+const PARTS: &str = "axel-parts:";
+
+impl Chunked<'_> {
+    fn part_key(key: &str, i: usize) -> String {
+        format!("{key}#{i}")
+    }
+    fn parts_of(header: &str) -> Option<usize> {
+        header
+            .strip_prefix(PARTS)?
+            .parse()
+            .ok()
+            .filter(|n| (1..=64).contains(n))
+    }
+    fn old_parts(&self, key: &str) -> usize {
+        self.0
+            .get(key)
+            .ok()
+            .flatten()
+            .and_then(|h| Self::parts_of(&h))
+            .unwrap_or(0)
+    }
+}
+
+impl SecretStore for Chunked<'_> {
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        let Some(head) = self.0.get(key)? else {
+            return Ok(None);
+        };
+        let Some(n) = Self::parts_of(&head) else {
+            return Ok(Some(head));
+        };
+        let mut out = String::new();
+        for i in 1..=n {
+            match self.0.get(&Self::part_key(key, i))? {
+                Some(p) => out.push_str(&p),
+                None => return Ok(None), // части потерялись: как будто входа нет
+            }
+        }
+        Ok(Some(out))
+    }
+    fn set(&self, key: &str, value: &str) -> Result<()> {
+        let old = self.old_parts(key);
+        let chars: Vec<char> = value.chars().collect();
+        let n = if chars.len() <= self.1 {
+            self.0.set(key, value)?;
+            0
+        } else {
+            let parts: Vec<String> = chars.chunks(self.1).map(|c| c.iter().collect()).collect();
+            if parts.len() > 64 {
+                return Err(Error::Auth(
+                    "Секрет слишком длинный для хранилища ОС".into(),
+                ));
+            }
+            for (i, p) in parts.iter().enumerate() {
+                self.0.set(&Self::part_key(key, i + 1), p)?;
+            }
+            self.0.set(key, &format!("{PARTS}{}", parts.len()))?;
+            parts.len()
+        };
+        for i in n + 1..=old {
+            let _ = self.0.delete(&Self::part_key(key, i));
+        }
+        Ok(())
+    }
+    fn delete(&self, key: &str) -> Result<()> {
+        for i in 1..=self.old_parts(key) {
+            let _ = self.0.delete(&Self::part_key(key, i));
+        }
+        self.0.delete(key)
     }
 }
 
@@ -338,6 +434,47 @@ impl<'a> AccountStore<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_secret_is_split_and_joined() {
+        let raw = MemoryStore::default();
+        let store = Chunked(&raw, 10);
+        let long = "токен-".repeat(7) + "конец"; // 47 символов, не ASCII
+        store.set("ms", &long).unwrap();
+        assert_eq!(raw.get("ms").unwrap().as_deref(), Some("axel-parts:5"));
+        assert!(raw.get("ms#5").unwrap().is_some());
+        assert_eq!(store.get("ms").unwrap(), Some(long));
+        // Короче: лишние части стираются, секрет снова одной записью.
+        store.set("ms", "short").unwrap();
+        assert_eq!(raw.get("ms").unwrap().as_deref(), Some("short"));
+        assert_eq!(raw.get("ms#1").unwrap(), None);
+        assert_eq!(store.get("ms").unwrap().as_deref(), Some("short"));
+        store.set("ms", &"x".repeat(25)).unwrap();
+        store.delete("ms").unwrap();
+        assert!(raw.0.lock().unwrap().is_empty());
+    }
+
+    /// Настоящий диспетчер учётных данных Windows: секрет длиной с токены Microsoft.
+    #[cfg(windows)]
+    #[test]
+    fn windows_credential_manager_takes_long_secret() {
+        let key = format!("axel-test-long-{}", std::process::id());
+        let long = "a1b2c3d4".repeat(500); // 4000 символов
+        KeyringStore.set(&key, &long).unwrap();
+        let back = KeyringStore.get(&key);
+        let _ = KeyringStore.delete(&key);
+        assert_eq!(back.unwrap(), Some(long));
+        assert_eq!(KeyringStore.get(&key).unwrap(), None);
+    }
+
+    #[test]
+    fn lost_part_means_no_login() {
+        let raw = MemoryStore::default();
+        let store = Chunked(&raw, 4);
+        store.set("k", "abcdefghij").unwrap();
+        raw.delete("k#2").unwrap();
+        assert_eq!(store.get("k").unwrap(), None);
+    }
 
     fn data(name: &str) -> (DataDir, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("axel-acc-{name}-{}", std::process::id()));

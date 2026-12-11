@@ -686,4 +686,5 @@ export const CORE_EN: Record<string, string> = {
   "Процессор был загружен полностью: закройте лишние программы или уменьшите дальность прорисовки": "The CPU was fully loaded: close other programs or lower the render distance",
   "Часть подтормаживаний без явной причины: так бывает при подгрузке новых мест или из-за тяжёлых модов": "Some stutters have no clear cause: this happens when new areas load or with heavy mods",
   "Игра шла плавно": "The game ran smoothly",
+  "Секрет слишком длинный для хранилища ОС": "The secret is too long for the system credential store",
 };
