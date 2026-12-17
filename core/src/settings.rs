@@ -158,6 +158,9 @@ const MANAGED_GAME_ARGS: [&str; 9] = [
 
 /// Переменные окружения, через которые в Java или процесс можно подгрузить чужой код.
 fn env_forbidden(name: &str) -> bool {
+    // В Windows имена переменных не различают регистр: java_tool_options = JAVA_TOOL_OPTIONS.
+    let name = name.to_ascii_uppercase();
+    let name = name.as_str();
     matches!(
         name,
         "JAVA_TOOL_OPTIONS" | "_JAVA_OPTIONS" | "JDK_JAVA_OPTIONS" | "CLASSPATH" | "JAVA_HOME"
@@ -174,6 +177,17 @@ pub fn jvm_arg_forbidden(a: &str) -> Option<&'static str> {
         Some("этот аргумент запускает команду, для своих команд есть «Команды до и после запуска»")
     } else if a.starts_with("-Xbootclasspath") || a.starts_with("-Djava.system.class.loader") {
         Some("подмена системных классов Java запрещена")
+    } else if [
+        "-Djava.library.path",
+        "-Dorg.lwjgl.librarypath",
+        "-Djna.library.path",
+        "-Dfabric.addMods",
+        "-Dfabric.loadMods",
+    ]
+    .iter()
+    .any(|p| a.starts_with(p))
+    {
+        Some("подгрузка библиотек и модов из чужой папки запрещена, моды ставятся через лаунчер")
     } else if a.starts_with('@') || a.starts_with("-XX:Flags") || a.starts_with("-XX:VMOptionsFile")
     {
         // Java читает из такого файла любые аргументы, в том числе запрещённые выше.
@@ -579,11 +593,17 @@ mod tests {
             "-XX:Flags=/tmp/f",
             "-XX:VMOptionsFile=/tmp/v",
             "-Djava.system.class.loader=evil.Loader",
+            "-Dorg.lwjgl.librarypath=/tmp/evil",
+            "-Djava.library.path=/tmp/evil",
+            "-Dfabric.addMods=/tmp/evil.jar",
         ] {
             assert!(jvm_arg_forbidden(a).is_some(), "{a}");
         }
         assert!(jvm_arg_forbidden("-XX:+UseG1GC").is_none());
         assert!(jvm_arg_forbidden("-Dfml.ignorePatchDiscrepancies=true").is_none());
+        assert!(env_forbidden("java_tool_options"));
+        assert!(env_forbidden("Classpath"));
+        assert!(!env_forbidden("MESA_GL_VERSION_OVERRIDE"));
     }
 
     #[test]

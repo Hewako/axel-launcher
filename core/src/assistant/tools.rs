@@ -568,18 +568,17 @@ fn validate(store: &InstanceStore, id: &str, a: &Action) -> Result<()> {
             }
         }
         Action::SetJvmArgs { args } => {
-            // Память задаётся отдельно; путь к агентам и библиотекам — способ запустить чужой код.
+            // Память задаётся отдельно; агенты, команды при сбое и чужие библиотеки запрещены
+            // тем же правилом, что и при ручной правке настроек.
             let bad = args.iter().find(|a| {
                 let l = a.to_ascii_lowercase();
-                l.starts_with("-javaagent")
-                    || l.starts_with("-agentpath")
-                    || l.starts_with("-agentlib")
-                    || l.starts_with("-xbootclasspath")
+                crate::settings::jvm_arg_forbidden(a).is_some()
                     || l.starts_with("-xmx")
                     || l.starts_with("-xms")
                     || l.starts_with("-cp")
                     || l.starts_with("-classpath")
-                    || l.starts_with("@")
+                    || l.starts_with("-xx:onerror")
+                    || l.starts_with("-xx:onoutofmemoryerror")
             });
             if args.len() > 40 {
                 return Err(Error::invalid("Слишком много аргументов"));
