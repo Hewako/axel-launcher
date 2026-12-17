@@ -241,23 +241,33 @@ struct Chunked<'a>(&'a dyn SecretStore, usize);
 const PARTS: &str = "axel-parts:";
 
 impl Chunked<'_> {
-    fn part_key(key: &str, i: usize) -> String {
-        format!("{key}#{i}")
+    /// Часть `i` поколения `g`. Поколение 0 — запись 1.4.2 (`key#i`), дальше `key#g.i`.
+    fn part_key(key: &str, g: u8, i: usize) -> String {
+        if g == 0 {
+            format!("{key}#{i}")
+        } else {
+            format!("{key}#{g}.{i}")
+        }
     }
-    fn parts_of(header: &str) -> Option<usize> {
-        header
-            .strip_prefix(PARTS)?
-            .parse()
-            .ok()
-            .filter(|n| (1..=64).contains(n))
+    /// Заголовок `axel-parts:<n>` или `axel-parts:<n>:<поколение>`.
+    fn parts_of(header: &str) -> Option<(usize, u8)> {
+        let rest = header.strip_prefix(PARTS)?;
+        let (n, g) = rest.split_once(':').unwrap_or((rest, "0"));
+        let n = n.parse().ok().filter(|n| (1..=64).contains(n))?;
+        let g = g.parse().ok().filter(|g| *g <= 2)?;
+        Some((n, g))
     }
-    fn old_parts(&self, key: &str) -> usize {
+    fn old_parts(&self, key: &str) -> Option<(usize, u8)> {
         self.0
             .get(key)
             .ok()
             .flatten()
             .and_then(|h| Self::parts_of(&h))
-            .unwrap_or(0)
+    }
+    fn drop_parts(&self, key: &str, (n, g): (usize, u8)) {
+        for i in 1..=n {
+            let _ = self.0.delete(&Self::part_key(key, g, i));
+        }
     }
 }
 
@@ -266,24 +276,25 @@ impl SecretStore for Chunked<'_> {
         let Some(head) = self.0.get(key)? else {
             return Ok(None);
         };
-        let Some(n) = Self::parts_of(&head) else {
+        let Some((n, g)) = Self::parts_of(&head) else {
             return Ok(Some(head));
         };
         let mut out = String::new();
         for i in 1..=n {
-            match self.0.get(&Self::part_key(key, i))? {
+            match self.0.get(&Self::part_key(key, g, i))? {
                 Some(p) => out.push_str(&p),
                 None => return Ok(None), // части потерялись: как будто входа нет
             }
         }
         Ok(Some(out))
     }
+    /// Новые части пишутся под другим поколением, заголовок переключается последним: если
+    /// лаунчер упадёт посередине, останется целый старый секрет, а не смесь старых и новых частей.
     fn set(&self, key: &str, value: &str) -> Result<()> {
         let old = self.old_parts(key);
         let chars: Vec<char> = value.chars().collect();
-        let n = if chars.len() <= self.1 {
+        if chars.len() <= self.1 {
             self.0.set(key, value)?;
-            0
         } else {
             let parts: Vec<String> = chars.chunks(self.1).map(|c| c.iter().collect()).collect();
             if parts.len() > 64 {
@@ -291,20 +302,24 @@ impl SecretStore for Chunked<'_> {
                     "Секрет слишком длинный для хранилища ОС".into(),
                 ));
             }
+            let g = if old.is_some_and(|(_, g)| g == 1) {
+                2
+            } else {
+                1
+            };
             for (i, p) in parts.iter().enumerate() {
-                self.0.set(&Self::part_key(key, i + 1), p)?;
+                self.0.set(&Self::part_key(key, g, i + 1), p)?;
             }
-            self.0.set(key, &format!("{PARTS}{}", parts.len()))?;
-            parts.len()
-        };
-        for i in n + 1..=old {
-            let _ = self.0.delete(&Self::part_key(key, i));
+            self.0.set(key, &format!("{PARTS}{}:{g}", parts.len()))?;
+        }
+        if let Some(old) = old {
+            self.drop_parts(key, old);
         }
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<()> {
-        for i in 1..=self.old_parts(key) {
-            let _ = self.0.delete(&Self::part_key(key, i));
+        if let Some(old) = self.old_parts(key) {
+            self.drop_parts(key, old);
         }
         self.0.delete(key)
     }
@@ -441,13 +456,13 @@ mod tests {
         let store = Chunked(&raw, 10);
         let long = "токен-".repeat(7) + "конец"; // 47 символов, не ASCII
         store.set("ms", &long).unwrap();
-        assert_eq!(raw.get("ms").unwrap().as_deref(), Some("axel-parts:5"));
-        assert!(raw.get("ms#5").unwrap().is_some());
+        assert_eq!(raw.get("ms").unwrap().as_deref(), Some("axel-parts:5:1"));
+        assert!(raw.get("ms#1.5").unwrap().is_some());
         assert_eq!(store.get("ms").unwrap(), Some(long));
         // Короче: лишние части стираются, секрет снова одной записью.
         store.set("ms", "short").unwrap();
         assert_eq!(raw.get("ms").unwrap().as_deref(), Some("short"));
-        assert_eq!(raw.get("ms#1").unwrap(), None);
+        assert_eq!(raw.get("ms#1.1").unwrap(), None);
         assert_eq!(store.get("ms").unwrap().as_deref(), Some("short"));
         store.set("ms", &"x".repeat(25)).unwrap();
         store.delete("ms").unwrap();
@@ -472,8 +487,28 @@ mod tests {
         let raw = MemoryStore::default();
         let store = Chunked(&raw, 4);
         store.set("k", "abcdefghij").unwrap();
-        raw.delete("k#2").unwrap();
+        raw.delete("k#1.2").unwrap();
         assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn secret_survives_a_crash_while_rewriting() {
+        let raw = MemoryStore::default();
+        let store = Chunked(&raw, 4);
+        store.set("k", "aaaabbbbcccc").unwrap();
+        // Лаунчер упал, успев записать только новые части: заголовок ещё старый.
+        raw.set("k#2.1", "XXXX").unwrap();
+        raw.set("k#2.2", "YYYY").unwrap();
+        assert_eq!(store.get("k").unwrap().as_deref(), Some("aaaabbbbcccc"));
+        // Следующая запись идёт поверх и убирает старое поколение.
+        store.set("k", "ddddeeee").unwrap();
+        assert_eq!(store.get("k").unwrap().as_deref(), Some("ddddeeee"));
+        assert_eq!(raw.get("k#1.1").unwrap(), None);
+        // Запись 1.4.2 (без поколения) читается.
+        raw.set("old", "axel-parts:2").unwrap();
+        raw.set("old#1", "ab").unwrap();
+        raw.set("old#2", "cd").unwrap();
+        assert_eq!(store.get("old").unwrap().as_deref(), Some("abcd"));
     }
 
     fn data(name: &str) -> (DataDir, std::path::PathBuf) {

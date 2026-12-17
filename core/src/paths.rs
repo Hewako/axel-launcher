@@ -161,7 +161,14 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     let tmp = unique_sibling(path, "tmp");
-    std::fs::write(&tmp, data).at(&tmp)?;
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp).at(&tmp)?;
+        f.write_all(data).at(&tmp)?;
+        // Данные на диске до переименования: после отключения питания файл настроек не
+        // окажется пустым под новым именем.
+        f.sync_all().at(&tmp)?;
+    }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         crate::error::Error::io(path, e)

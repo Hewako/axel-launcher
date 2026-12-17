@@ -45,9 +45,11 @@ pub fn samples_path(data: &DataDir, instance_id: &str) -> PathBuf {
         .join(format!("{instance_id}-{}.csv", std::process::id()))
 }
 
-/// Аргумент JVM для агента.
-pub fn jvm_arg(agent: &Path, samples: &Path) -> String {
-    format!("-javaagent:{}={}", agent.display(), samples.display())
+/// Аргумент JVM для агента. `None`, если в пути к агенту есть «=»: Java режет аргумент по
+/// первому «=», и игра не запустилась бы. Тогда играем без замеров.
+pub fn jvm_arg(agent: &Path, samples: &Path) -> Option<String> {
+    let agent = agent.display().to_string();
+    (!agent.contains('=')).then(|| format!("-javaagent:{agent}={}", samples.display()))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -363,7 +363,7 @@ fn smoothness_get(
 }
 
 /// Сколько памяти советовать сборке, МБ: по модам, ОЗУ и последней игре.
-#[tauri::command]
+#[tauri::command(async)]
 fn memory_suggestion(state: State<AppState>, id: String) -> CmdResult<u32> {
     use axel_core::launch::smooth;
     let store = InstanceStore::new(state.data.clone());
@@ -466,19 +466,19 @@ fn history_touch(state: State<AppState>, id: String) {
 }
 
 /// Сборки в истории (живые и удалённые).
-#[tauri::command]
+#[tauri::command(async)]
 fn history_items(state: State<AppState>) -> Vec<axel_core::history::Item> {
     axel_core::history::items(&InstanceStore::new(state.data.clone()))
 }
 
 /// Карта изменений сборки.
-#[tauri::command]
+#[tauri::command(async)]
 fn history_timeline(state: State<AppState>, id: String) -> Vec<axel_core::history::Point> {
     axel_core::history::timeline(&state.data, &id)
 }
 
 /// Чем отличаются две любые записи истории сборки.
-#[tauri::command]
+#[tauri::command(async)]
 fn history_compare(
     state: State<AppState>,
     id: String,
@@ -489,7 +489,7 @@ fn history_compare(
 }
 
 /// Бэкапы миров сборки на дату записи истории: для каждого мира — последний не позже.
-#[tauri::command]
+#[tauri::command(async)]
 fn history_world_backups(
     state: State<AppState>,
     id: String,
@@ -503,7 +503,7 @@ fn history_world_backups(
 }
 
 /// Вернуть миры из бэкапов сборки `from` в сборку `to` (после возврата сборки из истории).
-#[tauri::command]
+#[tauri::command(async)]
 fn history_restore_worlds(
     state: State<AppState>,
     from: String,
@@ -541,7 +541,7 @@ struct StatsItem {
 }
 
 /// Статистика всех сборок, где играли, в том числе удалённых.
-#[tauri::command]
+#[tauri::command(async)]
 fn stats_all(state: State<AppState>) -> Vec<StatsItem> {
     axel_core::history::stats_all(&InstanceStore::new(state.data.clone()))
         .into_iter()
@@ -566,19 +566,19 @@ async fn history_restore(
 }
 
 /// Сборки в корзине.
-#[tauri::command]
+#[tauri::command(async)]
 fn trash_list(state: State<AppState>) -> Vec<axel_core::trash::TrashEntry> {
     axel_core::trash::list(&InstanceStore::new(state.data.clone()))
 }
 
 /// Вернуть сборку из корзины целиком.
-#[tauri::command]
+#[tauri::command(async)]
 fn trash_restore(state: State<AppState>, key: String) -> CmdResult<Instance> {
     axel_core::trash::restore(&InstanceStore::new(state.data.clone()), &key).map_err(err)
 }
 
 /// Удалить папку сборки из корзины навсегда (миры и рецепт остаются).
-#[tauri::command]
+#[tauri::command(async)]
 fn trash_delete(state: State<AppState>, key: String) -> CmdResult<()> {
     axel_core::trash::delete_forever(&InstanceStore::new(state.data.clone()), &key).map_err(err)
 }
@@ -672,7 +672,7 @@ struct ProfileMeta {
     own_options: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clone_instance(
     state: State<AppState>,
     id: String,
@@ -771,7 +771,7 @@ async fn instance_covers(
 }
 
 /// Скриншоты сборки для выбора картинки значка, новые первыми.
-#[tauri::command]
+#[tauri::command(async)]
 fn instance_shots(state: State<AppState>, id: String) -> CmdResult<Vec<String>> {
     axel_core::cover::shots(&InstanceStore::new(state.data.clone()), &id).map_err(err)
 }
@@ -868,7 +868,7 @@ async fn disk_usage(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_between(
     state: State<AppState>,
     from: String,
@@ -913,7 +913,7 @@ fn launch_settings(state: State<AppState>, id: String) -> CmdResult<LaunchSettin
 }
 
 /// Советы по памяти с учётом ОЗУ компьютера.
-#[tauri::command]
+#[tauri::command(async)]
 fn memory_advice(max_mb: u32, pack_mb: Option<u32>) -> Vec<String> {
     axel_core::settings::memory_advice(max_mb, total_memory_mb(), pack_mb)
 }
@@ -1378,7 +1378,7 @@ fn skins_library(state: State<'_, AppState>) -> Vec<axel_core::skin::library::En
     axel_core::skin::library::list(&state.data)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn skin_add_file(
     state: State<'_, AppState>,
     path: String,
@@ -1480,7 +1480,7 @@ async fn skin_set_cape(
 // ---------- Моды, каталог, снимки, импорт ----------
 
 /// Свежий файл OptiFine для версии игры сборки в папке «Загрузки» (скачан после `since_ms`).
-#[tauri::command]
+#[tauri::command(async)]
 fn optifine_find(state: State<AppState>, id: String, since_ms: u64) -> CmdResult<Option<String>> {
     let inst = InstanceStore::new(state.data.clone())
         .get(&id)
@@ -1557,7 +1557,7 @@ fn mods_view(state: State<AppState>, id: String) -> CmdResult<ModsView> {
 }
 
 /// Сравнить два профиля: версия, моды, настройки запуска, options.txt.
-#[tauri::command]
+#[tauri::command(async)]
 fn profiles_compare(
     state: State<AppState>,
     a: String,
@@ -1576,7 +1576,7 @@ fn mods_toggle(state: State<AppState>, id: String, file: String, enabled: bool) 
     axel_core::mods::manage::toggle(&store, &id, &file, enabled, "вручную").map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mods_remove(
     state: State<AppState>,
     id: String,
@@ -1784,7 +1784,7 @@ async fn mods_apply(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn snapshots_list(
     state: State<AppState>,
     id: String,
@@ -1793,7 +1793,7 @@ fn snapshots_list(
     axel_core::snapshot::list(&store.dir(&id).map_err(err)?).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn snapshot_create(
     state: State<AppState>,
     id: String,
@@ -1814,7 +1814,7 @@ fn snapshot_create(
     .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn snapshot_diff(
     state: State<AppState>,
     id: String,
@@ -1829,7 +1829,7 @@ fn snapshot_diff(
     .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn snapshot_restore(
     state: State<AppState>,
     id: String,
@@ -1858,7 +1858,7 @@ fn snapshot_pin(
     axel_core::snapshot::set_pinned(&store.dir(&id).map_err(err)?, &snapshot, pinned).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn worlds_list(state: State<AppState>, id: String) -> CmdResult<Vec<axel_core::worlds::WorldInfo>> {
     let game = InstanceStore::new(state.data.clone())
         .game_dir(&id)
@@ -1870,7 +1870,7 @@ fn worlds_list(state: State<AppState>, id: String) -> CmdResult<Vec<axel_core::w
 }
 
 /// Миры других сборок (и удалённых), которые можно перенести в эту.
-#[tauri::command]
+#[tauri::command(async)]
 fn worlds_foreign(
     state: State<AppState>,
     id: String,
@@ -1885,7 +1885,7 @@ fn worlds_foreign(
 }
 
 /// Перенести мир другой сборки в эту (с бэкапом сразу после переноса).
-#[tauri::command]
+#[tauri::command(async)]
 fn world_adopt(
     state: State<AppState>,
     id: String,
@@ -1900,12 +1900,12 @@ fn world_adopt(
 }
 
 /// Все миры всех сборок (раздел «Миры»), в том числе удалённых сборок.
-#[tauri::command]
+#[tauri::command(async)]
 fn worlds_all(state: State<AppState>) -> Vec<axel_core::worlds::StoredWorld> {
     axel_core::worlds::all_worlds(&InstanceStore::new(state.data.clone()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn world_backup(
     state: State<AppState>,
     id: String,
@@ -2207,7 +2207,7 @@ async fn world_receive(
     .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn world_restore(state: State<AppState>, id: String, file: String) -> CmdResult<String> {
     if state.registry.is_running(&id) {
         return Err("Сначала закройте игру в этой сборке".into());
@@ -2277,7 +2277,7 @@ fn game_pack_format(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn resources_list(
     state: State<AppState>,
     id: String,
@@ -2360,7 +2360,7 @@ fn shader_set(state: State<AppState>, id: String, shader: Option<String>) -> Cmd
     axel_core::resources::set_shader(&game, shader.as_deref()).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn resource_remove(
     state: State<AppState>,
     id: String,
@@ -2698,7 +2698,7 @@ fn config_dirs(state: &AppState, id: &str) -> CmdResult<(std::path::PathBuf, std
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn configs_list(
     state: State<AppState>,
     id: String,
@@ -2756,7 +2756,7 @@ fn config_save(state: State<AppState>, id: String, path: String, text: String) -
     axel_core::configs::save(&game, &dir, &path, &text).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn config_history(
     state: State<AppState>,
     id: String,
@@ -2923,7 +2923,7 @@ fn options_layout_import(state: State<AppState>, id: String, path: String) -> Cm
     Ok(keys.len())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn crash_reports(
     state: State<AppState>,
     id: String,
@@ -2963,7 +2963,7 @@ fn build_report(state: &AppState, id: &str) -> CmdResult<Vec<axel_core::diagnost
     axel_core::diagnostics::support_report(&store, id, nick.as_deref()).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn support_report_preview(
     state: State<AppState>,
     id: String,
@@ -2971,7 +2971,7 @@ fn support_report_preview(
     build_report(&state, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn support_report_save(state: State<AppState>, id: String, path: String) -> CmdResult<()> {
     let files = build_report(&state, &id)?;
     axel_core::diagnostics::write_zip(&files, std::path::Path::new(&path)).map_err(err)
@@ -3378,7 +3378,7 @@ async fn catalog_gallery(project_id: String) -> CmdResult<Vec<String>> {
     Ok(g.into_iter().take(8).map(|i| i.url).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mrpack_preview(path: String) -> CmdResult<axel_core::import::MrpackPreview> {
     axel_core::import::preview_mrpack(std::path::Path::new(&path)).map_err(err)
 }

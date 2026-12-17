@@ -239,7 +239,10 @@ impl Server {
                 "-np",
                 &parallel.to_string(),
             ])
-            .args(["--jinja", "--api-key", &key])
+            .arg("--jinja")
+            // Ключ через окружение, а не в командной строке: её видят другие пользователи
+            // компьютера в списке процессов.
+            .env("LLAMA_API_KEY", &key)
             .current_dir(bin.parent().unwrap_or(Path::new(".")))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

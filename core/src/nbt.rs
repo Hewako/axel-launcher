@@ -56,10 +56,14 @@ impl Tag {
     }
 }
 
+/// Больше тегов в одном файле не бывает: level.dat большой сборки — сотни тысяч.
+const MAX_NODES: usize = 4_000_000;
+
 struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
     depth: usize,
+    nodes: usize,
 }
 
 impl Reader<'_> {
@@ -102,6 +106,12 @@ impl Reader<'_> {
         Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
     }
     fn payload(&mut self, id: u8) -> Result<Tag> {
+        // Лимит на число тегов: маленький файл из списков по одному байту раздувался бы в памяти
+        // в десятки раз сильнее, чем лимит на распакованные данные.
+        self.nodes += 1;
+        if self.nodes > MAX_NODES {
+            return Err(Error::parse("NBT", "слишком много тегов"));
+        }
         self.depth += 1;
         if self.depth > 512 {
             return Err(Error::parse("NBT", "слишком глубокая вложенность"));
@@ -172,6 +182,7 @@ pub fn read(bytes: &[u8]) -> Result<Tag> {
         data,
         pos: 0,
         depth: 0,
+        nodes: 0,
     };
     let id = r.u8()?;
     if id != 10 {
@@ -254,6 +265,17 @@ pub fn write(root: &Tag) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn many_tiny_tags_are_refused() {
+        // Корень: Compound с одним списком из 5 млн Byte-тегов (5 МБ данных).
+        let n: u32 = 5_000_000;
+        let mut b = vec![10u8, 0, 0, 9, 0, 1, b'l', 1];
+        b.extend_from_slice(&n.to_be_bytes());
+        b.extend(std::iter::repeat_n(0u8, n as usize));
+        b.push(0);
+        assert!(read(&b).is_err());
+    }
+
     use super::*;
     use std::io::Write;
 

@@ -412,10 +412,38 @@ async fn fetch_once(task: &Task, shared: &Shared, cancel: &Cancel) -> Result<u64
     }
 }
 
+/// Замок на файл назначения: две установки одной версии качают те же библиотеки и ассеты, а
+/// `<цель>.part` у них общий. Вторая ждёт первую и берёт уже готовый файл.
+fn dest_lock(dest: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: std::sync::LazyLock<
+        Mutex<std::collections::HashMap<PathBuf, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let mut map = LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+    map.retain(|_, w| w.strong_count() > 0);
+    if let Some(l) = map.get(dest).and_then(|w| w.upgrade()) {
+        return l;
+    }
+    let l = Arc::new(tokio::sync::Mutex::new(()));
+    map.insert(dest.to_path_buf(), Arc::downgrade(&l));
+    l
+}
+
 async fn fetch_with_retries(task: &Task, shared: &Shared, cancel: &Cancel) -> Result<u64> {
     if let Some(parent) = task.dest.parent() {
         tokio::fs::create_dir_all(parent).await.at(parent)?;
     }
+    let lock = dest_lock(&task.dest);
+    let _guard = match lock.try_lock() {
+        Ok(g) => g,
+        Err(_) => {
+            let g = lock.lock().await;
+            // Пока ждали, файл скачала другая загрузка: проверяем его целиком и не качаем снова.
+            if is_present(&task.dest, &task.expected, task.size, Verify::Full).unwrap_or(false) {
+                return Ok(0);
+            }
+            g
+        }
+    };
     let mut attempt = 0;
     loop {
         attempt += 1;

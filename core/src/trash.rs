@@ -68,8 +68,8 @@ pub fn list(store: &InstanceStore) -> Vec<TrashEntry> {
     out
 }
 
-/// Вернуть сборку из корзины. Если её id уже занят, она получает новый, а её миры, скриншоты
-/// и бэкапы переезжают вместе с ней.
+/// Вернуть сборку из корзины. Если её id уже занят, она получает новый, а миры, скриншоты и
+/// бэкапы под прежним id остаются у сборки, которая этот id занимает.
 pub fn restore(store: &InstanceStore, key: &str) -> Result<Instance> {
     let dir = entry_dir(store, key)?;
     let mut inst =
@@ -86,12 +86,9 @@ pub fn restore(store: &InstanceStore, key: &str) -> Result<Instance> {
     std::fs::create_dir_all(data.instances()).at(data.instances())?;
     std::fs::rename(&dir, &target).at(&dir)?;
     if id != old {
-        for base in [data.worlds(), data.screenshots(), data.backups()] {
-            let (from, to) = (base.join(&old), base.join(&id));
-            if from.exists() && !to.exists() {
-                let _ = std::fs::rename(&from, &to);
-            }
-        }
+        // Прежний id занят живой сборкой, и папки worlds/screenshots/backups с этим id теперь
+        // её: сборка с тем же id создаётся, только когда миров удалённой не осталось. Чужие миры
+        // не забираем, у вернувшейся сборки свои пустые папки.
         inst.id = id.clone();
         store.save(&inst)?;
     }

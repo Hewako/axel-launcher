@@ -10,7 +10,6 @@
 use crate::download::{Cancel, Expected, Task, Verify};
 use crate::error::{Error, IoContext, Result};
 use crate::instance::{Instance, InstanceStore};
-use crate::metadata::sha1_hex;
 use crate::mods::lock::{Layer, LockEntry, PackLock, Source};
 use crate::paths::{DataDir, write_atomic};
 use serde::{Deserialize, Serialize};
@@ -106,7 +105,8 @@ fn sha1_cached(cache: &mut HashCache, key: &str, path: &Path) -> Result<(String,
     {
         return Ok((h.clone(), *size));
     }
-    let h = sha1_hex(&std::fs::read(path).at(path)?);
+    // Потоком: ресурспак или шейдер на гигабайт не читаем в память целиком.
+    let h = crate::download::hash_file::<sha1::Sha1>(path)?;
     cache.insert(key.to_string(), (meta.len(), mtime, h.clone()));
     Ok((h, meta.len()))
 }
@@ -117,7 +117,15 @@ fn keep_blob(data: &DataDir, sha1: &str, path: &Path) -> Result<()> {
     if dest.is_file() {
         return Ok(());
     }
-    write_atomic(&dest, &std::fs::read(path).at(path)?)
+    // Копия потоком через временное имя: на APFS, btrfs и XFS это мгновенная копия без места
+    // на диске, в остальных случаях обычная, но без чтения файла в память.
+    let parent = dest.parent().unwrap_or(&dest);
+    std::fs::create_dir_all(parent).at(parent)?;
+    let tmp = crate::paths::unique_sibling(&dest, "tmp");
+    std::fs::copy(path, &tmp).at(path)?;
+    std::fs::rename(&tmp, &dest).at(&dest).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 fn walk_configs(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {

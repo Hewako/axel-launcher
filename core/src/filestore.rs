@@ -67,6 +67,12 @@ pub fn adopt(data: &DataDir, path: &Path, sha1: &str) -> Result<bool> {
         if same_file(path, &stored) {
             return Ok(true);
         }
+        // Файл в хранилище мог испортиться (сбой диска, запись через другую ссылку): тогда
+        // проверенный файл сборки заменяет его, а не наоборот.
+        if !stored_ok(&stored, sha1) {
+            let _ = std::fs::remove_file(&stored);
+            return Ok(std::fs::hard_link(path, &stored).is_ok());
+        }
         return Ok(link_into(&stored, path).is_ok());
     }
     let parent = stored.parent().expect("в хранилище у файла есть папка");
@@ -75,8 +81,14 @@ pub fn adopt(data: &DataDir, path: &Path, sha1: &str) -> Result<bool> {
     Ok(std::fs::hard_link(path, &stored).is_ok())
 }
 
+/// Содержимое файла хранилища совпадает с его именем (SHA-1).
+fn stored_ok(stored: &Path, sha1: &str) -> bool {
+    crate::download::hash_file::<sha1::Sha1>(stored).is_ok_and(|h| h.eq_ignore_ascii_case(sha1))
+}
+
 /// Задания, файлы которых уже есть в хранилище, ставятся ссылкой сразу; остальные — качать.
-fn take_from_store(data: &DataDir, tasks: Vec<Task>) -> Vec<Task> {
+/// При полной проверке файл хранилища сверяется по хэшу, испорченный удаляется и качается заново.
+fn take_from_store(data: &DataDir, tasks: Vec<Task>, verify: Verify) -> Vec<Task> {
     tasks
         .into_iter()
         .filter(|t| {
@@ -88,6 +100,10 @@ fn take_from_store(data: &DataDir, tasks: Vec<Task>) -> Vec<Task> {
             };
             if t.dest.is_file() {
                 return true; // на месте свой файл — его проверит обычная загрузка
+            }
+            if verify == Verify::Full && !stored_ok(&stored, h) {
+                let _ = std::fs::remove_file(&stored);
+                return true;
             }
             if let Some(p) = t.dest.parent() {
                 let _ = std::fs::create_dir_all(p);
@@ -113,7 +129,7 @@ pub async fn download(
             _ => None,
         })
         .collect();
-    let rest = take_from_store(data, tasks);
+    let rest = take_from_store(data, tasks, verify);
     let summary = download::download_all(rest, concurrency, verify, on_progress, cancel).await?;
     for (p, h) in shared {
         let _ = adopt(data, &p, &h);
@@ -228,6 +244,26 @@ mod tests {
     }
 
     #[test]
+    fn spoiled_store_file_is_replaced_not_spread() {
+        let (st, root) = store("spoiled");
+        let body = b"good-mod".repeat(100);
+        let h = sha1(&body);
+        let stored = path_of(st.data(), &h).unwrap();
+        std::fs::create_dir_all(stored.parent().unwrap()).unwrap();
+        std::fs::write(&stored, b"broken").unwrap();
+        let mine = root.join("mine.jar");
+        std::fs::write(&mine, &body).unwrap();
+        assert!(adopt(st.data(), &mine, &h).unwrap());
+        assert_eq!(std::fs::read(&mine).unwrap(), body, "файл сборки цел");
+        assert_eq!(
+            std::fs::read(&stored).unwrap(),
+            body,
+            "хранилище исправлено"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn two_builds_share_one_file_and_gc_keeps_copies_safe() {
         let (st, root) = store("share");
         let a = st.create("A", "1.20.1", LoaderKind::Vanilla, None).unwrap();
@@ -282,7 +318,7 @@ mod tests {
             &h,
             Some(body.len() as u64),
         );
-        let rest = take_from_store(st.data(), vec![t]);
+        let rest = take_from_store(st.data(), vec![t], Verify::Quick);
         assert!(rest.is_empty());
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         let _ = std::fs::remove_dir_all(&root);

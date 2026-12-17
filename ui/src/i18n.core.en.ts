@@ -689,4 +689,5 @@ export const CORE_EN: Record<string, string> = {
   "Секрет слишком длинный для хранилища ОС": "The secret is too long for the system credential store",
   "Axel' {0} упал\nСистема: {1} {2}\n\n{3}\n\n{4}\n": "Axel' {0} crashed\nSystem: {1} {2}\n\n{3}\n\n{4}\n",
   "подгрузка библиотек и модов из чужой папки запрещена, моды ставятся через лаунчер": "loading libraries and mods from another folder is not allowed, install mods through the launcher",
+  "слишком много тегов": "too many tags",
 };

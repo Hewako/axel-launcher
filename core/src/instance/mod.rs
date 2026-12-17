@@ -375,7 +375,9 @@ impl InstanceStore {
         let mut n = 2;
         // id, под которым в хранилище остались миры удалённой сборки, не занимаем: иначе новая
         // сборка с тем же названием подхватила бы чужие миры.
-        while self.data.instances().join(&id).exists()
+        // «blobs» — служебная папка истории сборок.
+        while id == "blobs"
+            || self.data.instances().join(&id).exists()
             || std::fs::read_dir(crate::worlds::store_dir(&self.data, &id))
                 .is_ok_and(|mut r| r.next().is_some())
         {

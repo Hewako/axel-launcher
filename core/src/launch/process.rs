@@ -191,7 +191,8 @@ pub async fn spawn(
         let masker = masker.clone();
         let on_event = on_event.clone();
         readers.push(tokio::spawn(async move {
-            let mut lines = BufReader::new(pipe).lines();
+            let mut reader = BufReader::new(pipe);
+            let mut buf = Vec::new();
             let mut assembler = Log4jAssembler::default();
             let mut emit = |raw: String| {
                 let masked = masker.mask(&raw);
@@ -210,7 +211,9 @@ pub async fn spawn(
                 }
                 masked
             };
-            while let Ok(Some(line)) = lines.next_line().await {
+            // Строку читаем байтами: Java 8–17 на русской Windows пишет в cp1251/cp866, и
+            // `lines()` на первой такой строке обрывал бы весь лог и разбор краша.
+            while let Some(line) = next_line_lossy(&mut reader, &mut buf).await {
                 let ready: Vec<String> = assembler.push(&line).into_iter().map(&mut emit).collect();
                 if !ready.is_empty() {
                     let mut w = writer.lock().await;
@@ -348,6 +351,48 @@ fn newest_crash_report(game_dir: &Path, since: SystemTime) -> Option<PathBuf> {
         })
         .max_by_key(|(m, _)| *m)
         .map(|(_, p)| p)
+}
+
+/// Следующая строка вывода игры; байты не в UTF-8 заменяются, а не обрывают чтение.
+async fn next_line_lossy<R: tokio::io::AsyncBufRead + Unpin>(
+    r: &mut R,
+    buf: &mut Vec<u8>,
+) -> Option<String> {
+    buf.clear();
+    match r.read_until(b'\n', buf).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            while buf.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
+                buf.pop();
+            }
+            Some(String::from_utf8_lossy(buf).into_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::next_line_lossy;
+
+    #[tokio::test]
+    async fn game_output_not_in_utf8_does_not_stop_the_log() {
+        let data: &[u8] = b"ok\r\n\xcf\xf0\xe8\xe2\xe5\xf2\nafter\n";
+        let mut r = tokio::io::BufReader::new(data);
+        let mut buf = Vec::new();
+        assert_eq!(
+            next_line_lossy(&mut r, &mut buf).await.as_deref(),
+            Some("ok")
+        );
+        assert!(
+            next_line_lossy(&mut r, &mut buf).await.is_some(),
+            "строка в cp1251"
+        );
+        assert_eq!(
+            next_line_lossy(&mut r, &mut buf).await.as_deref(),
+            Some("after")
+        );
+        assert_eq!(next_line_lossy(&mut r, &mut buf).await, None);
+    }
 }
 
 #[cfg(all(test, unix))]

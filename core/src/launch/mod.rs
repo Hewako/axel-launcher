@@ -742,11 +742,12 @@ async fn run(
         && inst.loader != crate::loader::LoaderKind::Vanilla)
         .then(|| smooth::ensure_agent(data).ok())
         .flatten()
-        .map(|agent| {
+        .and_then(|agent| {
             let samples = smooth::samples_path(data, &inst.id);
+            let arg = smooth::jvm_arg(&agent, &samples)?;
             let _ = std::fs::remove_file(&samples);
-            jvm_args.insert(0, smooth::jvm_arg(&agent, &samples));
-            samples
+            jvm_args.insert(0, arg);
+            Some(samples)
         });
     let spec = LaunchSpec {
         installed: &installed,
