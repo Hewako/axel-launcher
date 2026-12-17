@@ -85,7 +85,7 @@ mod tests {
 
     /// Сеть: для Create под 1.20.1 находится хотя бы один русификатор.
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна сеть: Modrinth"]
     async fn finds_create_translation() {
         let hits = find_packs("Create", "create", "1.20.1").await.unwrap();
         assert!(!hits.is_empty());

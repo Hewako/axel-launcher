@@ -369,7 +369,7 @@ mod tests {
     /// Сеть и ~2,7 ГБ: скачать помощника и задать настоящие вопросы о сборке со сломанным модом.
     /// `AXEL_AI_DATA=<папка> cargo test -p axel-core --lib real_assistant -- --ignored --nocapture`
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна скачанная модель ИИ"]
     async fn real_assistant() {
         use crate::loader::LoaderKind;
         let root = std::path::PathBuf::from(std::env::var("AXEL_AI_DATA").unwrap());

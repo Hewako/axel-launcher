@@ -628,7 +628,7 @@ mod tests {
     /// Сеть и ~1 ГБ: скачать переводчик и перевести настоящий мод.
     /// `AXEL_TR_DATA=<папка> AXEL_TR_JAR=<мод.jar> cargo test -p axel-core --lib real_translation -- --ignored --nocapture`
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна модель перевода, путь в AXEL_TR_DATA"]
     async fn real_translation() {
         let root = PathBuf::from(std::env::var("AXEL_TR_DATA").unwrap());
         let jar = PathBuf::from(std::env::var("AXEL_TR_JAR").unwrap());

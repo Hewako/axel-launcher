@@ -10,6 +10,8 @@ pub const RELEASES_URL: &str = "https://github.com/Hewako/axel-launcher/releases
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Release {
     pub version: String,
+    /// Тег релиза на GitHub как есть (`v1.4.2-d`, `v.1.4.1`): по нему качается обновление.
+    pub tag: String,
     pub url: String,
     pub notes: String,
     /// Постоянная ссылка на файл для этой системы (`releases/latest/download/…`); `None` — где
@@ -37,12 +39,28 @@ pub fn download_url(os: &str, appimage: bool) -> Option<String> {
     download_asset(os, appimage).map(|f| format!("{RELEASES_URL}/latest/download/{f}"))
 }
 
+/// Номер версии из тега: `v1.4.2-d`, `v.1.4.1`, `1.4.1` и `V1.4.1` дают одно и то же.
+/// «-d» (сборка разработчика) и «-d.2» — та же версия, а не предрелиз.
+pub fn version_of(tag: &str) -> String {
+    let v = tag
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .trim_start_matches('.');
+    let v = v.strip_suffix("-d").unwrap_or(v);
+    match v.find("-d.") {
+        Some(i) if v[i + 3..].chars().all(|c| c.is_ascii_digit()) => v[..i].to_string(),
+        _ => v.to_string(),
+    }
+}
+
 /// Новее ли `candidate` (например `v0.2.0`), чем `current` (`0.1.0`). Предрелизы
 /// (`-beta.1`) считаются старше той же версии без суффикса.
 pub fn is_newer(candidate: &str, current: &str) -> bool {
     fn parse(v: &str) -> Option<(Vec<u64>, bool)> {
-        let v = v.trim().trim_start_matches('v');
-        let (nums, pre) = v.split_once('-').map_or((v, false), |(n, _)| (n, true));
+        let v = version_of(v);
+        let (nums, pre) = v
+            .split_once('-')
+            .map_or((v.as_str(), false), |(n, _)| (n, true));
         let n: Vec<u64> = nums
             .split('.')
             .map(|p| p.parse().ok())
@@ -97,7 +115,8 @@ pub async fn latest(channel: &str) -> Result<Option<Release>> {
         return Ok(None);
     }
     Ok(Some(Release {
-        version: r.tag_name.trim_start_matches('v').to_string(),
+        version: version_of(&r.tag_name),
+        tag: r.tag_name.clone(),
         url: r.html_url.clone(),
         notes: r
             .body
@@ -115,6 +134,26 @@ pub async fn latest(channel: &str) -> Result<Option<Release>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_with_and_without_d_are_read() {
+        for tag in [
+            "v1.4.1",
+            "v.1.4.1",
+            "1.4.1",
+            "V1.4.1",
+            "v1.4.1-d",
+            "v1.4.1-d.2",
+        ] {
+            assert_eq!(version_of(tag), "1.4.1", "{tag}");
+        }
+        assert!(is_newer("v.1.4.3", "1.4.2"));
+        assert!(is_newer("v1.4.3-d", "1.4.2"));
+        assert!(!is_newer("v1.4.2-d", "1.4.2"), "та же версия с -d не новее");
+        assert!(!is_newer("v1.4.2", "1.4.2-d"));
+        assert!(!is_newer("v1.4.3-beta.1", "1.4.3"));
+        assert!(is_newer("v1.4.3", "1.4.3-beta.1"));
+    }
 
     #[test]
     fn newest_release_skips_drafts_and_older() {

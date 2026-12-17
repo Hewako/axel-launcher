@@ -89,6 +89,48 @@ fn newest_file(dir: &Path, ext: &str) -> Option<PathBuf> {
         .map(|e| e.path())
 }
 
+/// Папка с отчётами о падениях самого лаунчера.
+pub fn launcher_crash_dir(root: &Path) -> PathBuf {
+    root.join("launcher-crashes")
+}
+
+/// Записывать падения лаунчера в `launcher-crashes/crash-<время>.txt` (хранятся последние 10).
+/// Без этого паника в сборке с `panic = "abort"` проходит бесследно.
+pub fn install_panic_hook(root: PathBuf) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = write_crash(&launcher_crash_dir(&root), &info.to_string());
+        default(info);
+    }));
+}
+
+fn write_crash(dir: &Path, what: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let text = format!(
+        "Axel' {} упал\nСистема: {} {}\n\n{}\n\n{}\n",
+        crate::launch::LAUNCHER_VERSION,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        Masker::new().mask(what),
+        std::backtrace::Backtrace::force_capture()
+    );
+    std::fs::write(dir.join(format!("crash-{now}.txt")), text)?;
+    let mut all: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    all.sort();
+    for old in all.iter().rev().skip(10) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(())
+}
+
 fn tail(text: &str, lines: usize) -> String {
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
@@ -219,6 +261,14 @@ pub fn support_report(
             content: mask(&tail(&t, 3000)),
         });
     }
+    if let Some(c) = newest_file(&launcher_crash_dir(store.data().root()), ".txt")
+        && let Ok(t) = std::fs::read_to_string(&c)
+    {
+        out.push(ReportFile {
+            name: "axel-crash.txt".into(),
+            content: mask(&tail(&t, 300)),
+        });
+    }
     if let Some(c) = crash_reports(&game).first()
         && let Ok(t) = std::fs::read_to_string(game.join("crash-reports").join(&c.file))
     {
@@ -344,6 +394,18 @@ pub fn write_zip(files: &[ReportFile], path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn launcher_crashes_keep_last_ten() {
+        let dir = std::env::temp_dir().join(format!("axel-crash-{}", std::process::id()));
+        for _ in 0..13 {
+            write_crash(&dir, "boom accessToken=abc").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let n = std::fs::read_dir(&dir).unwrap().count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(n, 10);
+    }
+
     use super::*;
     use crate::loader::LoaderKind;
     use crate::paths::DataDir;

@@ -577,7 +577,13 @@ GitHub из открытого кода, а суммы в `SHA256SUMS.txt` по�
 <details>
 <summary><b>Собрать из исходников</b></summary>
 
-Нужны Rust (stable) и Node.js 20+.
+Нужны Rust (stable) и Node.js 20+. На Linux ещё системные библиотеки (Debian и Ubuntu):
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libdbus-1-dev pkg-config
+```
+
+Агент «Плавности» (`core/assets/axel-agent.jar`) уже лежит в репозитории; пересобрать его: `agent/build.sh` (нужен JDK 21).
 
 ```bash
 cd ui && npm ci && npm run tauri dev

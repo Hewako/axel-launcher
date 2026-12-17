@@ -52,7 +52,7 @@ export interface SmoothReport {
 }
 
 /** Новая версия Axel' на GitHub (core::updates::Release). download_url — файл для этой системы. */
-export interface LauncherRelease { version: string; url: string; notes: string; download_url?: string | null }
+export interface LauncherRelease { version: string; tag: string; url: string; notes: string; download_url?: string | null }
 
 export interface LastLaunch {
   prepare_secs?: number;

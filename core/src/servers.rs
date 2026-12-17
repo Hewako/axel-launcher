@@ -573,7 +573,7 @@ mod tests {
     /// Сеть: системный DNS отвечает на SRV-запрос (у hypixel.net записи нет — проверяем, что
     /// резолвер работает и не падает; печатаем, что нашёл).
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна сеть и DNS"]
     async fn srv_resolver_works_with_system_dns() {
         for host in ["mc.hypixel.net", "play.cubecraft.net"] {
             println!("{host}: {:?}", resolve_srv(host).await);

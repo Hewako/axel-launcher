@@ -15,7 +15,7 @@ export function UpdateNotice({ release, variant, onLater }: { release: LauncherR
   const install = async () => {
     setBusy(true);
     setErr("");
-    try { await api.launcherInstallUpdate(`v${release.version}`); }
+    try { await api.launcherInstallUpdate(release.tag); }
     catch (e) { setErr(errText(e)); setBusy(false); }
   };
   return (

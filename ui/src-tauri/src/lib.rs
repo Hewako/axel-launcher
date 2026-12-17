@@ -3109,12 +3109,15 @@ async fn launcher_install_update(app: tauri::AppHandle, tag: String) -> CmdResul
         .updater_builder()
         .endpoints(vec![url])
         .map_err(|e| e.to_string())?
+        // Ставим ту версию, что выбрал игрок, даже если она старше: так можно откатиться со
+        // сломанного выпуска. Та же самая версия не ставится заново.
+        .version_comparator(|current, update| update.version != current)
         .build()
         .map_err(|e| e.to_string())?
         .check()
         .await
         .map_err(|e| format!("Не удалось проверить обновление: {e}"))?
-        .ok_or("Это обновление уже стоит")?;
+        .ok_or("Эта версия Axel' уже стоит")?;
     update
         .download_and_install(|_, _| {}, || {})
         .await
@@ -3760,6 +3763,9 @@ async fn friends_statuses(state: State<'_, AppState>) -> CmdResult<Vec<FriendSta
 }
 
 pub fn run() {
+    if let Some(root) = axel_core::relocate::resolve_root() {
+        axel_core::diagnostics::install_panic_hook(root);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

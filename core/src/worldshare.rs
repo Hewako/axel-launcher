@@ -518,7 +518,7 @@ mod tests {
 
     /// Настоящая передача через интернет: `cargo test -p axel-core worldshare -- --ignored`.
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна сеть: iroh"]
     async fn world_travels_over_the_internet() {
         let root = temp("live");
         make_world(&root.join("from"), "Live");

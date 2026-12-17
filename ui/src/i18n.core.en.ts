@@ -27,7 +27,7 @@ export const CORE_EN: Record<string, string> = {
   "Разрешение окна больше 16384×16384": "Window size is larger than 16384×16384",
   "Неверная версия": "Invalid version",
   "Не удалось проверить обновление: {0}": "Could not check the update: {0}",
-  "Это обновление уже стоит": "This update is already installed",
+  "Эта версия Axel' уже стоит": "This version of Axel' is already installed",
   "Обновление не установилось: {0}": "The update did not install: {0}",
   "Открыть Axel'": "Open Axel'",
   "Выйти": "Quit",

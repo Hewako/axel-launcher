@@ -622,7 +622,7 @@ mod tests {
 
     /// Сеть: свежая Java 21 ставится, а обновление после этого ничего не меняет.
     #[tokio::test]
-    #[ignore]
+    #[ignore = "нужна сеть: скачивает Java"]
     async fn fresh_java_needs_no_update() {
         let root = std::env::temp_dir().join(format!("axel-jupd-{}", std::process::id()));
         let data = DataDir::new(&root);
