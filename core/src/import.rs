@@ -276,6 +276,16 @@ fn loader_from_deps(
 }
 
 /// Распаковать из архива папку `prefix/` в `dest` (безопасно).
+/// Можно ли обновлению модпака записать этот файл. Миры и скриншоты игрока не трогаем (папки
+/// `saves` и `screenshots` общие с другими сборками), а `options.txt` игрок уже настроил под себя.
+fn update_may_write(game_dir: &Path, rel: &str) -> bool {
+    let first = rel.split('/').next().unwrap_or_default();
+    if matches!(first, "saves" | "screenshots" | "backups") {
+        return false;
+    }
+    !(rel == "options.txt" && game_dir.join(rel).exists())
+}
+
 /// Распаковать `prefix/…` в `dest`; пути из `skip` (относительно `dest`) не перезаписываются.
 fn extract_prefix(
     zip_path: &Path,
@@ -785,11 +795,12 @@ pub async fn apply_pack_update(
         lock.upsert(e);
     }
     let ours = |rel: &str| {
-        !plan
-            .kept_configs
-            .iter()
-            .chain(&plan.merged)
-            .any(|k| k == rel)
+        update_may_write(&game_dir, rel)
+            && !plan
+                .kept_configs
+                .iter()
+                .chain(&plan.merged)
+                .any(|k| k == rel)
     };
     extract_prefix(path, "overrides/", &game_dir, ours)?;
     extract_prefix(path, "client-overrides/", &game_dir, ours)?;
@@ -1403,6 +1414,20 @@ pub fn store_for(data: &DataDir) -> InstanceStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pack_update_keeps_worlds_and_options() {
+        let tmp = std::env::temp_dir().join(format!("axel-upd-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        assert!(!update_may_write(&tmp, "saves/Мир/level.dat"));
+        assert!(!update_may_write(&tmp, "screenshots/a.png"));
+        assert!(update_may_write(&tmp, "options.txt"));
+        std::fs::write(tmp.join("options.txt"), "fov:1").unwrap();
+        assert!(!update_may_write(&tmp, "options.txt"));
+        assert!(update_may_write(&tmp, "config/a.toml"));
+        assert!(update_may_write(&tmp, "savesX/a"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     use super::*;
     use std::io::Write;
 
