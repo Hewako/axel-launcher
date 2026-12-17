@@ -350,7 +350,7 @@ pub fn check(
                             evidence: format!(
                                 "{}: {} {} {}",
                                 meta_file(m),
-                                if hard { "поле breaks/incompatible —" } else { "поле conflicts/discouraged —" },
+                                if hard { "поле breaks/incompatible:" } else { "поле conflicts/discouraged:" },
                                 d.id,
                                 d.range
                             ),

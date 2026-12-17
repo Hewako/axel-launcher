@@ -158,7 +158,7 @@ export function WorldMap({ instId, world, worldName, onClose }: { instId: string
       </div>
       <div className="map-view">
         {error ? <div className="alert err" style={{ margin: 12 }}>{error}</div> : (
-          <canvas ref={canvas} tabIndex={0} aria-label={t("3D-карта: стрелки или WASD — двигать, Q и E — поворот, плюс и минус — приблизить")}
+          <canvas ref={canvas} tabIndex={0} aria-label={t("3D-карта: стрелки или WASD двигают, Q и E поворачивают, плюс и минус приближают")}
             onContextMenu={(ev) => ev.preventDefault()}
             onPointerDown={(ev) => { ev.currentTarget.setPointerCapture(ev.pointerId); drag.current = { x: ev.clientX, y: ev.clientY, rotate: ev.button === 2 || ev.shiftKey }; }}
             onPointerMove={(ev) => {
@@ -236,7 +236,7 @@ export function WorldMap({ instId, world, worldName, onClose }: { instId: string
           )}
         </div>
       </div>
-      <p className="muted small map-hint">{t("Тяните мышью, чтобы двигать карту; правой кнопкой или с Shift — поворот; колесо — ближе и дальше.")}</p>
+      <p className="muted small map-hint">{t("Тяните мышью, чтобы двигать карту. Правая кнопка или Shift поворачивают, колесо приближает и отдаляет.")}</p>
     </div>
   );
 }

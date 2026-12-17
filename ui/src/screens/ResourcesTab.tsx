@@ -51,7 +51,7 @@ export function ResourcesTab({ inst, running, onCatalog }: { inst: Instance; run
   useEffect(loadDatapacks, [loadDatapacks]);
 
   const act = async (f: () => Promise<unknown>) => {
-    try { await f(); load(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await f(); load(); } catch (e) { await dialog.alert(t("Действие не выполнено"), errText(e)); }
   };
   const enabled = packs?.packs.filter((p) => p.enabled).map((p) => p.file_name) ?? [];
   const setOrder = (next: string[]) => act(() => api.setResourcePacks(inst.id, next));

@@ -105,6 +105,7 @@ function CfText({ ids }: { ids: [number, number] }) {
 function ModsNews({ instances }: { instances: Instance[] }) {
   const [data, setData] = useState<ModNews[] | null>(null);
   const [now, setNow] = useState("");
+  const [failed, setFailed] = useState(0);
   useEffect(() => {
     let alive = true;
     const cached = (() => { try { return JSON.parse(localStorage.getItem(MOD_KEY) ?? "null") as { at: number; ids: string; list: ModNews[] } | null; } catch { return null; } })();
@@ -113,6 +114,7 @@ function ModsNews({ instances }: { instances: Instance[] }) {
     if (cached && cached.ids === ids && Date.now() - cached.at < MOD_TTL) { setData(cached.list); return; }
     (async () => {
       const out: ModNews[] = [];
+      let failed = 0;
       for (const inst of targets) {
         if (!alive) return;
         setNow(inst.name);
@@ -124,16 +126,19 @@ function ModsNews({ instances }: { instances: Instance[] }) {
             cf: c.cf_file ? [c.cf_file.mod_id, c.cf_file.id] as [number, number] : undefined,
           }));
           if (changes.length) out.push({ id: inst.id, name: inst.name, changes });
-        } catch { /* нет сети или сборка недоступна: пропускаем */ }
+        } catch { failed++; /* нет сети или сборка недоступна */ }
       }
       if (!alive) return;
-      localStorage.setItem(MOD_KEY, JSON.stringify({ at: Date.now(), ids, list: out }));
+      // Неполный ответ не запоминаем: без сети иначе 6 часов показывали бы «всё свежее».
+      if (failed === 0) localStorage.setItem(MOD_KEY, JSON.stringify({ at: Date.now(), ids, list: out }));
+      setFailed(failed);
       setData(out);
     })();
     return () => { alive = false; };
   }, [instances]);
 
   if (data === null) return <p className="muted"><span className="spinner" /> {now ? t("Смотрим моды в «{0}»…", now) : t("Загружаем…")}</p>;
+  if (data.length === 0 && failed > 0) return <p className="muted">{t("Не удалось проверить моды: нет связи с Modrinth и CurseForge. Загляните сюда позже.")}</p>;
   if (data.length === 0) return <p className="muted">{t("В сборках стоят последние версии модов. Когда авторы выпустят новые, здесь появится, что в них изменилось.")}</p>;
   return (
     <>
@@ -178,8 +183,17 @@ export function parseChangelog(md: string): Section[] {
 function AxelNews() {
   const [list, setList] = useState<Section[] | null>(null);
   const [more, setMore] = useState(3);
-  useEffect(() => { api.newsAxel().then((md) => setList(parseChangelog(md))).catch(() => setList([])); }, []);
+  const [error, setError] = useState("");
+  const load = () => { setError(""); setList(null); api.newsAxel().then((md) => setList(parseChangelog(md))).catch((e) => { setError(errText(e)); setList([]); }); };
+  useEffect(load, []);
   if (list === null) return <p className="muted"><span className="spinner" /> {t("Загружаем…")}</p>;
+  if (error) return (
+    <div>
+      <div className="alert err" role="alert">{t("Новости Axel' не загрузились: {0}", error)}</div>
+      <button className="btn" onClick={load}>{t("Повторить")}</button>
+    </div>
+  );
+  if (list.length === 0) return <p className="muted">{t("Новостей пока нет.")}</p>;
   return (
     <>
       {list.slice(0, more).map((s) => (

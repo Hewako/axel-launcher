@@ -119,7 +119,7 @@ pub fn pack(game_dir: &Path, folder: &str, out: &Path) -> Result<WorldOffer> {
     }
     if size > MAX_WORLD {
         let _ = std::fs::remove_file(out);
-        return Err(Error::invalid("Мир больше 32 ГБ — его не передать по коду"));
+        return Err(Error::invalid("Мир больше 32 ГБ, его не передать по коду"));
     }
     Ok(WorldOffer {
         folder: folder.to_string(),

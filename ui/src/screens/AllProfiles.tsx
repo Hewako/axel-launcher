@@ -1,7 +1,7 @@
 // «Все профили» (макет 17): список всех профилей с поиском, фильтрами, сортировкой и размером на диске.
 // Заменяет прежние экраны «Главная» и «Профили»; открывается кнопкой вверху рельсы.
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, loaderName, playTime, relTime, sizeText, snapshots, type HistoryItem, type Instance, type StoredWorld, type TrashEntry } from "../api";
+import { api, errText, loaderName, mods as modsApi, playTime, relTime, sizeText, snapshots, type HistoryItem, type Instance, type StoredWorld, type TrashEntry } from "../api";
 import { HistoryMap } from "../ui/HistoryMap";
 import { isActive, launches, type LaunchState } from "../launches";
 import { ProfileIcon, pressable } from "../ui/common";
@@ -75,6 +75,11 @@ export function AllProfiles({ instances, mods, states, status, onOpen, onNew, on
   }, [instances]);
 
   const play = async (i: Instance) => {
+    // Mod Doctor знает, что сборка не запустится: открываем её, там есть «Починить и играть».
+    if (i.loader !== "vanilla") {
+      const v = await modsApi.view(i.id).catch(() => null);
+      if (v?.report.findings.some((f) => f.severity === "blocking")) { onOpen(i.id); return; }
+    }
     try { launches.begin(i.id); await api.launch(i.id, undefined, false, false); onOpen(i.id); }
     catch (e) { await dialog.alert(t("Не удалось начать запуск"), errText(e)); }
   };
@@ -87,7 +92,7 @@ export function AllProfiles({ instances, mods, states, status, onOpen, onNew, on
           <h1>{t("Сборки")}</h1>
           <p className="sub">
             {t("Сборок: {0}", counts.all)}{total ? `, ${t("{0} на диске", sizeText(total))}` : ""}
-            {played && <> · {t("сыграно {0} за {1} запусков", playTime(played.secs), played.sessions)}{played.top ? `, ${t("больше всего — «{0}»", played.top)}` : ""}</>}
+            {played && <> · {t("сыграно {0} за {1} запусков", playTime(played.secs), played.sessions)}{played.top ? `, ${t("больше всего в «{0}»", played.top)}` : ""}</>}
           </p>
         </div>
         <button className="btn cta" onClick={onNew}><Icon name="plus" size={16} /> {t("Новая сборка")}</button>
@@ -197,7 +202,7 @@ function TrashView({ list, onChanged, onRestored }: { list: TrashEntry[] | null;
           </tbody>
         </table>
       </div>
-      <p className="muted small">{t("Миры удалённых сборок не удаляются: их можно перенести в другую сборку на вкладке «Откат». Сборку можно вернуть и после удаления навсегда, из истории.")}</p>
+      <p className="muted small">{t("Миры удалённых сборок не удаляются: их можно перенести в другую сборку на вкладке «Откат». «Удалить навсегда» стирает файлы сборки, но её состав остаётся в истории, и оттуда сборку можно собрать заново.")}</p>
     </>
   );
 }

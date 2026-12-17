@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isPackPath, mb, mods, statusOf, type AccountRef, type AppInfo, type DoctorReport, type GlobalSettings, type Instance, type LauncherRelease, type SearchHit } from "./api";
+import { api, errText, isPackPath, mb, mods, statusOf, type AccountRef, type AppInfo, type DoctorReport, type GlobalSettings, type Instance, type LauncherRelease, type SearchHit } from "./api";
 import { isActive, launches, useLaunches } from "./launches";
 import { Accounts } from "./screens/Accounts";
 import { Catalog, type CatalogKind, type CatalogTarget } from "./screens/Catalog";
@@ -90,6 +90,7 @@ function Shell() {
   const streamer = useStreamer();
   const states = useLaunches();
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [infoError, setInfoError] = useState("");
   const [instances, setInstances] = useState<Instance[]>([]);
   const instRef = useRef(instances);
   instRef.current = instances;
@@ -167,7 +168,7 @@ function Shell() {
   useEffect(() => {
     launches.start();
     watchModUpdates(() => instRef.current);
-    api.appInfo().then(setInfo);
+    api.appInfo().then(setInfo).catch((e) => setInfoError(errText(e)));
     Promise.all([api.globalSettings(), reloadThemes()]).then(([g]) => { setTheme(g.theme); applyTheme(g.theme); applyAppearance(g); setFirstRun(!g.first_run_done); syncLang(g.language); setSettingsRead(true); setNotifyPrefs(g); }).catch(() => applyTheme("dark"));
     refresh();
     refreshAccounts();
@@ -248,7 +249,15 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [screen, selectedId, states]);
 
-  if (!info) return <div className="content muted">{t("Загрузка…")}</div>;
+  if (!info) {
+    if (!infoError) return <div className="content muted">{t("Загрузка…")}</div>;
+    return (
+      <div className="content">
+        <div className="alert err" role="alert">{t("Не удалось загрузить данные Axel': {0}", infoError)}</div>
+        <button className="btn pri" onClick={() => { setInfoError(""); api.appInfo().then(setInfo).catch((e) => setInfoError(errText(e))); }}>{t("Повторить")}</button>
+      </div>
+    );
+  }
   const open = (id: string, tab?: Tab) => { setSelectedId(id); setProfileTab(tab); setScreen("profile"); };
   const openCatalog = (id: string | undefined, kind: CatalogKind, query: string) => {
     setCatalogAt({ id, kind, query, n: Date.now() });

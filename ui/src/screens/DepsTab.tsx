@@ -146,7 +146,7 @@ export function DepsTab({ inst, running, onChanged, onCatalog }: { inst: Instanc
   };
   const resetPos = () => { savePos(inst.id, {}); setMoved({}); };
   const toggle = async (file: string, enabled: boolean) => {
-    try { await mods.toggle(inst.id, file, enabled); load(); onChanged(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await mods.toggle(inst.id, file, enabled); load(); onChanged(); } catch (e) { await dialog.alert(t("Мод не переключился"), errText(e)); }
   };
 
   if (error) return <div className="alert err"><span>{error}</span></div>;

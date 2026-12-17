@@ -190,7 +190,7 @@ export function ImportDialog({ onDone, dragging, dropped, pack }: {
               <div style={{ maxHeight: 160, overflow: "auto" }} className="small mono">
                 {result.manual.map((m) => <div key={m.file_id}>{t("проект")} {m.project_id}{t(", файл")} {m.file_id}</div>)}
               </div>
-              <div className="acts"><button className="btn" onClick={() => api.openFolder(result.instance.id, "mods")}>{t("Открыть папку mods")}</button></div>
+              <div className="acts"><button className="btn" onClick={() => api.openFolder(result.instance.id, "mods").catch((e) => setError(errText(e)))}>{t("Открыть папку mods")}</button></div>
             </div>
           )}
           <div className="acts"><button className="btn pri" data-autofocus onClick={() => onDone(result.instance)}>{t("Открыть сборку")}</button></div>

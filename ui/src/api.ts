@@ -1,6 +1,7 @@
 // Типизированные обёртки над командами Tauri. Формы данных совпадают с serde в axel-core.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { currentLang, t, tc } from "./i18n";
+import { flushUnsaved } from "./unsaved";
 
 /** Команды, после которых сборка изменилась: история сборки запишет её рецепт. */
 const CHANGES_BUILD = new Set([
@@ -321,7 +322,9 @@ export const api = {
     invoke<{ versions: VersionEntry[]; latest_release: string; offline: boolean }>("list_versions", { snapshots, old }),
   versionInfo: (id: string) => invoke<{ java_major: number; java_reason: string }>("version_info", { id }),
   loaderVersions: (loader: LoaderKind, gameVersion: string) => invoke<LoaderVersion[]>("loader_versions", { loader, gameVersion }),
-  launch: (id: string, quickPlay?: QuickPlay, fullVerify = false, safeMode = false, allowMetered = false) => {
+  launch: async (id: string, quickPlay?: QuickPlay, fullVerify = false, safeMode = false, allowMetered = false) => {
+    // Правки во вкладках сборки сначала сохраняются, иначе игра пошла бы со старыми настройками.
+    if (!(await flushUnsaved())) throw new Error(t("Настройки сборки не сохранились, запуск отменён"));
     lastLaunch.set(id, { quickPlay, fullVerify, safeMode });
     return invoke<void>("launch_instance", { id, quickPlay: quickPlay ?? null, fullVerify, safeMode, allowMetered });
   },

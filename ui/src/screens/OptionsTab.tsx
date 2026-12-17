@@ -2,6 +2,7 @@
 // конфликты клавиш, пресеты, импорт и экспорт раскладки.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAutosave } from "../unsaved";
 import { api, errText, gameOptions, metaOf, type GraphicsSuggestion, type HardwareTier, type Instance, type OptCategory, type OptionsView, type SharedPart } from "../api";
 import { Modal, useDialog } from "../ui/Dialog";
 import { t } from "../i18n";
@@ -138,20 +139,24 @@ export function OptionsTab({ inst, running, onChanged }: { inst: Instance; runni
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onMouse, true); };
   }, [capture]);
 
+  const dirty = Object.keys(draft).length > 0;
+  useAutosave(dirty && !running, async () => {
+    try { await gameOptions.set(inst.id, draft); setDraft({}); return true; }
+    catch (e) { await dialog.alert(t("Настройки игры не сохранены"), errText(e)); return false; }
+  });
   if (!view) return <p className="muted"><span className="spinner" /> {t("Загружаем…")}</p>;
   if (view.entries.length === 0) return <div className="card empty"><p>{t("Файла настроек игры ещё нет, он появится после первого запуска этой сборки.")}</p></div>;
 
   const act = async (f: () => Promise<unknown>, ok?: string) => {
-    try { await f(); load(); if (ok) await dialog.alert(t("Готово"), ok); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await f(); load(); if (ok) await dialog.alert(t("Готово"), ok); } catch (e) { await dialog.alert(t("Настройки игры не изменились"), errText(e)); }
   };
-  const dirty = Object.keys(draft).length > 0;
   const fitGraphics = async () => {
     setFitting(true);
     try {
       const s = await gameOptions.suggest(inst.id);
       setFit(s);
       setDraft((d) => ({ ...d, ...s.changes }));
-    } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    } catch (e) { await dialog.alert(t("Настройки не подобраны"), errText(e)); }
     setFitting(false);
   };
   const keys = Object.entries(values).filter(([k]) => k.startsWith("key_")).sort(([a], [b]) => a.localeCompare(b));

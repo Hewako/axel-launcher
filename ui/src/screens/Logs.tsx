@@ -130,8 +130,8 @@ export function Logs({ instances, states, id, onPick }: { instances: Instance[];
             {inst && (
               <div className="row" style={{ marginTop: 10 }}>
                 <button className="btn" onClick={openReport}>{t("Отчёт для поддержки…")}</button>
-                <button className="btn" onClick={() => api.openFolder(inst.id, "logs")}>{t("Папка логов игры")}</button>
-                <button className="btn" onClick={() => api.openFolder(inst.id, "crash-reports")}>{t("Открыть crash-reports")}</button>
+                <button className="btn" onClick={() => api.openFolder(inst.id, "logs").catch((e) => dialog.alert(t("Не удалось открыть папку"), errText(e)))}>{t("Папка логов игры")}</button>
+                <button className="btn" onClick={() => api.openFolder(inst.id, "crash-reports").catch((e) => dialog.alert(t("Не удалось открыть папку"), errText(e)))}>{t("Открыть crash-reports")}</button>
               </div>
             )}
             <p className="muted small">{t("В отчёте скрыты токены, путь к домашней папке и IP-адреса (в режиме стримера и ник).")}</p>

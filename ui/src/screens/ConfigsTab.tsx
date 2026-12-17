@@ -68,7 +68,7 @@ export function ConfigsTab({ inst, running }: { inst: Instance; running: boolean
     } catch (e) { await dialog.alert(t("Не открылся"), errText(e)); }
   };
   const showChanges = async () => {
-    try { setPreview(await configs.preview(inst.id, path, text)); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { setPreview(await configs.preview(inst.id, path, text)); } catch (e) { await dialog.alert(t("Предпросмотр не построен"), errText(e)); }
   };
   const save = async () => {
     try {

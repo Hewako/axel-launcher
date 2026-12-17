@@ -149,7 +149,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
   const cmp = (list ?? []).find((s) => s.id === comparing);
   if (cmp && diffs[cmp.id]) {
     return <Compare s={cmp} d={diffs[cmp.id]} when={when(cmp.created_at)} running={running} busy={busy === cmp.id} onBack={() => setComparing("")}
-      onRestore={() => restore(cmp)} onPin={() => act(`pin${cmp.id}`, () => snapshots.pin(inst.id, cmp.id, !cmp.pinned), t("Не получилось"))} />;
+      onRestore={() => restore(cmp)} onPin={() => act(`pin${cmp.id}`, () => snapshots.pin(inst.id, cmp.id, !cmp.pinned), t("Снимок не закреплён"))} />;
   }
   const fd = focus ? diffs[focus.id] : undefined;
 
@@ -183,7 +183,7 @@ export function SnapshotsTab({ inst, running, journal, onRestored, onOpenBuild }
                   <div className="acts">
                     <button className="btn" onClick={(e) => { e.stopPropagation(); diffOf(s.id).then(() => setComparing(s.id)).catch((er) => dialog.alert(t("Не удалось сравнить"), errText(er))); }}>{t("Сравнить с текущим")}</button>
                     <button className={`btn ${s.id === working ? "pri" : ""}`} disabled={running || busy !== ""} onClick={() => restore(s)}>{busy === s.id ? t("Откатываем…") : t("Откатить к этому снимку")}</button>
-                    <button className="btn link small" onClick={() => act(`pin${s.id}`, () => snapshots.pin(inst.id, s.id, !s.pinned), t("Не получилось"))}>{s.pinned ? t("Открепить") : t("Закрепить")}</button>
+                    <button className="btn link small" onClick={() => act(`pin${s.id}`, () => snapshots.pin(inst.id, s.id, !s.pinned), t("Снимок не закреплён"))}>{s.pinned ? t("Открепить") : t("Закрепить")}</button>
                   </div>
                 </li>
               ))}

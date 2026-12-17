@@ -125,7 +125,7 @@ export function HistoryMap({ id, alive, onRestored }: { id: string; alive: boole
               </p>
               {shown.crash.fixed_at ? (
                 <>
-                  <span className="small">{t("Снова запустилась без падения {0}.", full(shown.crash.fixed_at))} {shown.changes.length ? t("Что помогло — изменения до этого запуска:") : t("Сборку не меняли: игра просто запустилась.")}</span>
+                  <span className="small">{t("Снова запустилась без падения {0}.", full(shown.crash.fixed_at))} {shown.changes.length ? t("Помогли изменения до этого запуска:") : t("Сборку не меняли: игра просто запустилась.")}</span>
                   {shown.changes.length > 0 && <ul className="hmap-changes">{shown.changes.map((c, i) => <li key={i} className={c.kind}>{changeText(c)}</li>)}</ul>}
                 </>
               ) : <span className="muted small">{t("После этого игра ещё не запускалась без падения.")}</span>}
@@ -141,7 +141,7 @@ export function HistoryMap({ id, alive, onRestored }: { id: string; alive: boole
                 <label className="row small">
                   <span className="muted">{t("Сравнить с версией")}</span>
                   <select className="field auto" value={cmp ?? ""} onChange={(e) => setCmp(e.target.value ? Number(e.target.value) : null)}>
-                    <option value="">{t("— выберите —")}</option>
+                    <option value="">{t("Выберите…")}</option>
                     {versions.filter((v) => v.at !== shown.at).map((v) => <option key={v.at} value={v.at}>{full(v.at)}</option>)}
                   </select>
                 </label>

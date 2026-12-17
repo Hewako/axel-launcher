@@ -134,6 +134,18 @@ function QuickPlayDialog({ kind, onClose, onGo }: { kind: "singleplayer" | "mult
   );
 }
 
+/** Стрелки вверх и вниз, Home и End в меню: переход между пунктами. */
+export function menuArrows(e: React.KeyboardEvent<HTMLElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+  if (items.length === 0) return;
+  e.preventDefault();
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+    : e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+  items[next].focus();
+}
+
 /** fix — «Починить и играть»: сначала починка (Mod Doctor), потом обычный запуск. */
 export function PlayButton({ inst, state, compact, fix }: { inst: Instance; state?: LaunchState; compact?: boolean; fix?: () => Promise<void> }) {
   const dialog = useDialog();
@@ -142,8 +154,10 @@ export function PlayButton({ inst, state, compact, fix }: { inst: Instance; stat
   const ref = useRef<HTMLDivElement>(null);
   const active = isActive(state);
 
+  const moreBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!menu) return;
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setMenu(false); };
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
@@ -171,7 +185,8 @@ export function PlayButton({ inst, state, compact, fix }: { inst: Instance; stat
       });
       if (!ok) return;
     }
-    await api.stop(inst.id);
+    try { await api.stop(inst.id); }
+    catch (e) { await dialog.alert(t("Игра не закрылась"), errText(e)); }
   };
 
   if (active) {
@@ -186,9 +201,12 @@ export function PlayButton({ inst, state, compact, fix }: { inst: Instance; stat
   return (
     <div className={`play ${fix ? "fix" : ""}`} ref={ref}>
       <button className="go" data-tour="play" aria-keyshortcuts={compact ? "Control+Enter Meta+Enter" : undefined} onClick={() => go(undefined, false, false, fix)} style={compact ? { padding: "8px 18px", minWidth: 0, fontSize: 14 } : undefined}><Icon name={fix ? "wrench" : "play"} size={16} /> {fix ? t("Починить и играть") : t("Играть")}{compact && <kbd>{MOD} Enter</kbd>}</button>
-      <button className="more" aria-label={t("Другие варианты запуска")} aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="chevron" size={16} /></button>
+      <button ref={moreBtn} className="more" aria-label={t("Другие варианты запуска")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="chevron" size={16} /></button>
       {menu && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" onKeyDown={(e) => {
+          if (e.key === "Escape") { e.stopPropagation(); setMenu(false); moreBtn.current?.focus(); }
+          else menuArrows(e);
+        }}>
           <button role="menuitem" onClick={() => setQuick("singleplayer")}>{t("Сразу в мир…")}<small>{t("Quick Play: запуск сразу в выбранный мир")}</small></button>
           <button role="menuitem" onClick={() => setQuick("multiplayer")}>{t("Сразу на сервер…")}<small>{t("Quick Play или --server для старых версий")}</small></button>
           <button role="menuitem" onClick={() => go(undefined, true)}>{t("Проверить файлы и играть")}<small>{t("Пересчитать хэши всех файлов и докачать повреждённые")}</small></button>
@@ -222,7 +240,7 @@ export function Dropdown({ label, title, disabled, role = "menu", children }: {
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
   return (
-    <div className="menuwrap" ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } }}>
+    <div className="menuwrap" ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } else if (open) menuArrows(e); }}>
       <button ref={btn} className="btn" title={title} disabled={disabled} aria-haspopup={role === "menu" ? "menu" : "true"} aria-expanded={open} onClick={() => setOpen(!open)}>
         {label} <Icon name="chevron" size={14} />
       </button>

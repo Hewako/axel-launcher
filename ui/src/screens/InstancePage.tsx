@@ -3,7 +3,8 @@ import type { CatalogKind } from "./Catalog";
 import { api, errText, loaderName, mods as modsApi, modsLabel, sizeText, snapshots, type Bisect, type DoctorReport, type Hooks, type JournalEntry, sourceName, type AccountRef, type Instance, type LaunchOverrides, type Resolved, type Source } from "../api";
 import { isActive, type LaunchState } from "../launches";
 import { useDialog } from "../ui/Dialog";
-import { Dropdown, LaunchProgress, PlayButton, ProfileIcon, StatusBadge } from "../ui/common";
+import { useAutosave } from "../unsaved";
+import { Dropdown, LaunchProgress, menuArrows, PlayButton, ProfileIcon, StatusBadge } from "../ui/common";
 import { Avatar } from "../ui/Avatar";
 import { CrashCard } from "../ui/CrashCard";
 import { MOD } from "../keys";
@@ -143,12 +144,14 @@ function LaunchTab({ inst, accounts, onChanged }: { inst: Instance; accounts: Ac
     api.firstRunInfo().then((i) => { setJavas(i.javas); const p = inst.settings.java_path; setCustomJava(!!p && !i.javas.some((j) => j.path === p)); }).catch(() => {});
   }, [inst.game_version, inst.settings.java_path]);
 
+  const [loadError, setLoadError] = useState("");
   const load = useCallback(() => {
     api.launchSettings(inst.id).then((d) => {
       setData(d); setDraft(d.profile); setArgs((d.profile.jvm_args ?? []).join(" "));
       setGameArgs((d.profile.game_args ?? []).join(" "));
       setEnvText(Object.entries(d.profile.env ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
-    }).catch(() => setData(null));
+      setLoadError("");
+    }).catch((e) => { setData(null); setLoadError(errText(e)); });
   }, [inst.id]);
   useEffect(load, [load]);
   const [suggested, setSuggested] = useState<number | null>(null);
@@ -159,18 +162,6 @@ function LaunchTab({ inst, accounts, onChanged }: { inst: Instance; accounts: Ac
     const timer = setTimeout(() => api.memoryAdvice(maxForAdvice, inst.pack_settings.max_memory_mb).then(setAdvice).catch(() => setAdvice([])), 250);
     return () => clearTimeout(timer);
   }, [maxForAdvice, inst.pack_settings.max_memory_mb]);
-
-  if (!data) return <p className="muted"><span className="spinner" /> {t("Загружаем настройки…")}</p>;
-
-  // Итог с учётом несохранённых правок: профиль → сборка → глобальные → умолчание.
-  const pick = <K extends keyof LaunchOverrides>(key: K, fallback: NonNullable<LaunchOverrides[K]>): Resolved<NonNullable<LaunchOverrides[K]>> => {
-    const levels: [LaunchOverrides[K], Source][] = [[draft[key], "profile"], [inst.pack_settings[key], "pack"], [data.global[key], "global"]];
-    const hit = levels.find(([v]) => v !== undefined && v !== null);
-    return hit ? { value: hit[0] as NonNullable<LaunchOverrides[K]>, source: hit[1] } : { value: fallback, source: "default" };
-  };
-  const max = pick("max_memory_mb", 4096);
-  const total = data.total_memory_mb;
-  const ceiling = Math.max(1024, Math.min(total ? total - 1024 : 16384, 32768));
 
   const save = async () => {
     setSaving(true);
@@ -189,12 +180,38 @@ function LaunchTab({ inst, accounts, onChanged }: { inst: Instance; accounts: Ac
       } });
       onChanged(updated);
       load();
+      return true;
     } catch (e) {
       await dialog.alert(t("Настройки не сохранены"), errText(e));
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  const dirty = !!data && (
+    JSON.stringify(draft) !== JSON.stringify(data.profile)
+    || args !== (data.profile.jvm_args ?? []).join(" ")
+    || gameArgs !== (data.profile.game_args ?? []).join(" ")
+    || envText !== Object.entries(data.profile.env ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
+  useAutosave(dirty, save);
+  if (!data && loadError) return (
+    <div>
+      <div className="alert err" role="alert">{t("Настройки запуска не загрузились: {0}", loadError)}</div>
+      <button className="btn" onClick={load}>{t("Повторить")}</button>
+    </div>
+  );
+  if (!data) return <p className="muted"><span className="spinner" /> {t("Загружаем настройки…")}</p>;
+
+  // Итог с учётом несохранённых правок: профиль → сборка → глобальные → умолчание.
+  const pick = <K extends keyof LaunchOverrides>(key: K, fallback: NonNullable<LaunchOverrides[K]>): Resolved<NonNullable<LaunchOverrides[K]>> => {
+    const levels: [LaunchOverrides[K], Source][] = [[draft[key], "profile"], [inst.pack_settings[key], "pack"], [data.global[key], "global"]];
+    const hit = levels.find(([v]) => v !== undefined && v !== null);
+    return hit ? { value: hit[0] as NonNullable<LaunchOverrides[K]>, source: hit[1] } : { value: fallback, source: "default" };
+  };
+  const max = pick("max_memory_mb", 4096);
+  const total = data.total_memory_mb;
+  const ceiling = Math.max(1024, Math.min(total ? total - 1024 : 16384, 32768));
+
 
   const ms = accounts.filter((a) => a.provider === "microsoft");
   const ely = accounts.filter((a) => a.provider === "elyby");
@@ -442,7 +459,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
         });
         if (off) await modsApi.toggle(inst.id, r.file, false);
       }
-    } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    } catch (e) { await dialog.alert(t("Поиск виновника прервался"), errText(e)); }
     setReload((n) => n + 1);
   };
   // У «Модов» метка для тура; точка вместо числа (решение владельца 12.11.2026): красная — мешает запуску, оранжевая — только замечания.
@@ -479,7 +496,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
       await api.trashInstance(inst.id);
       onTrashed();
     } catch (e) {
-      await dialog.alert(t("Не получилось"), errText(e));
+      await dialog.alert(t("Сборка не убрана в корзину"), errText(e));
     }
   };
 
@@ -502,7 +519,7 @@ export function InstancePage({ inst, mods: modCount, instances, state, accounts,
           <div className="menuwrap">
             <button className="btn square" aria-label={t("Ещё")} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" /></button>
             {more && (
-              <div className="menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") setMore(false); }}>
+              <div className="menu" role="menu" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMore(false); } else menuArrows(e); }}>
                 <button role="menuitem" className="narrow-only" onClick={() => { setMore(false); api.openFolder(inst.id).catch((e) => dialog.alert(t("Не удалось открыть папку"), errText(e))); }}>{t("Папка")}</button>
                 <button role="menuitem" onClick={() => ask("clone")}>{t("Сделать копию сборки…")}</button>
                 <button role="menuitem" onClick={() => ask("export")}>{t("Экспорт в .mrpack…")}</button>

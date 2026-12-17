@@ -113,8 +113,9 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
   const remove = async (a: AccountRef) => {
     const ok = await dialog.confirm({
       title: t("Выйти из {0}?", a.name),
-      body: t("Токены аккаунта будут удалены из хранилища секретов ОС. Профили и миры не затрагиваются."),
+      body: t("Токены аккаунта будут удалены из хранилища секретов ОС. Сборки и миры не затрагиваются."),
       confirm: t("Выйти"),
+      danger: true,
     });
     if (!ok) return;
     try { await api.removeAccount(accountKey(a)); onChanged(); }
@@ -161,10 +162,10 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
                 </>
               )}
             </div>
-            {a.provider === "elyby" && <p className="muted small" style={{ margin: "6px 0 0" }}>{t("Не подтверждает покупку игры и не открывает официальные серверы. Используется в профилях с входом Ely.by через authlib-injector.")}</p>}
+            {a.provider === "elyby" && <p className="muted small" style={{ margin: "6px 0 0" }}>{t("Не подтверждает покупку игры и не открывает официальные серверы. Используется в сборках с входом Ely.by через authlib-injector.")}</p>}
           </div>
           {a.provider === "microsoft" && defaultKey !== accountKey(a) && accounts.filter((x) => x.provider === "microsoft").length > 1 && (
-            <button className="btn" onClick={() => api.setDefaultAccount(accountKey(a)).then(onChanged)}>{t("Сделать основным")}</button>
+            <button className="btn" onClick={() => api.setDefaultAccount(accountKey(a)).then(onChanged).catch((e) => dialog.alert(t("Основной аккаунт не сменился"), errText(e)))}>{t("Сделать основным")}</button>
           )}
           <button className="btn" onClick={() => remove(a)}>{t("Выйти")}</button>
         </div>
@@ -206,13 +207,13 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
       </section>
       {accounts.length > 0 && instances.some((i) => !i.archived) && (
         <section className="card" aria-labelledby="acc-map">
-          <h2 id="acc-map">{t("Какой профиль под каким аккаунтом")}</h2>
+          <h2 id="acc-map">{t("Какая сборка под каким аккаунтом")}</h2>
           {instances.filter((i) => !i.archived).map((i) => {
             const own = accounts.filter((a) => (i.auth_mode === "ely_by" ? a.provider === "elyby" : a.provider === "microsoft"));
             return (
               <div className="setting" key={i.id}>
                 <div className="lbl">{i.name}<span className="hint">{i.auth_mode === "ely_by" ? "Ely.by" : "Microsoft"}</span></div>
-                <select className="field" aria-label={t("Аккаунт профиля «{0}»", i.name)} value={i.account ?? ""} onChange={async (e) => {
+                <select className="field" aria-label={t("Аккаунт сборки «{0}»", i.name)} value={i.account ?? ""} onChange={async (e) => {
                   try { onInstance(await api.updateInstance(i.id, { account: e.target.value || null })); }
                   catch (err) { await dialog.alert(t("Не удалось сменить аккаунт"), errText(err)); }
                 }}>
@@ -234,7 +235,7 @@ export function Accounts({ info, accounts, defaultKey, onChanged, instances, onI
         <ElyLogin onClose={() => setElyPassword(false)} onDone={async (a) => {
           setElyPassword(false);
           onChanged();
-          await dialog.alert(t("Ely.by подключён"), t("{0}: доступен в профилях, переключённых на Ely.by. Официальные серверы с ним недоступны.", a.name));
+          await dialog.alert(t("Ely.by подключён"), t("{0}: доступен в сборках, переключённых на Ely.by. Официальные серверы с ним недоступны.", a.name));
         }} />
       )}
       {msLogin && <MicrosoftLogin onClose={() => setMsLogin(false)} onDone={() => { setMsLogin(false); onChanged(); }} />}

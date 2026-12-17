@@ -120,8 +120,8 @@ export function ServersTab({ inst, running, onCopied }: { inst: Instance; runnin
                       <div className="row sacts">
                         <button className="btn link small" aria-label={t("Поднять «{0}» выше", s.name)} disabled={running || i === 0} onClick={() => move(i, -1)}>{t("↑ выше")}</button>
                         <button className="btn link small" aria-label={t("Опустить «{0}» ниже", s.name)} disabled={running || i === list.length - 1} onClick={() => move(i, 1)}>{t("↓ ниже")}</button>
-                        <button className="btn link small" disabled={running} onClick={() => setEdit(i)}>{t("Изменить")}</button>
-                        <button className="btn link small" disabled={running} onClick={() => remove(i)}>{t("Убрать")}</button>
+                        <button className="btn link small" aria-label={t("Изменить «{0}»", s.name)} disabled={running} onClick={() => setEdit(i)}>{t("Изменить")}</button>
+                        <button className="btn link small" aria-label={t("Убрать «{0}» из списка", s.name)} disabled={running} onClick={() => remove(i)}>{t("Убрать")}</button>
                       </div>
                     </td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>

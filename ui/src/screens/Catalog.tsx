@@ -68,11 +68,16 @@ export function Catalog({ instances, target, onPack, onNew, onBack }: {
   const sides = src === "modrinth" && (kind === "mod" || kind === "modpack");
   const cats = src !== "modrinth" ? [] : kind === "modpack" ? PACK_CATS : CATS[kind];
 
+  // Сборка, выбранная сейчас: установка из очереди могла закончиться уже после смены сборки.
+  const current = useRef({ id: inst?.id, kind });
+  current.current = { id: inst?.id, kind };
   const loadInstalled = () => {
     if (!inst || !forProfile) { setInstalled([]); return; }
-    mods.installed(inst.id, kind as "mod").then(setInstalled).catch(() => setInstalled([]));
+    const id = inst.id;
+    mods.installed(id, kind as "mod").then((l) => { if (current.current.id === id) setInstalled(l); }).catch(() => setInstalled([]));
   };
-  useEffect(loadInstalled, [inst?.id, kind]);
+  const [installedRev, setInstalledRev] = useState(0);
+  useEffect(loadInstalled, [inst?.id, kind, installedRev]);
 
   // Поиск. Ждём паузы только пока человек печатает; фильтры и страницы — сразу.
   useEffect(() => {
@@ -117,7 +122,7 @@ export function Catalog({ instances, target, onPack, onNew, onBack }: {
         if (k === "mod") await mods.apply(id, await mods.planInstall(id, h.project_id, "auto", s), t("Перед: установить {0}", h.title));
         else await api.installResource(id, h.project_id, k as "resourcepack" | "shader", undefined, s);
         setStatus((st) => ({ ...st, [sk]: "done" }));
-        if (id === inst.id) loadInstalled();
+        if (id === current.current.id && k === current.current.kind) setInstalledRev((n) => n + 1);
       } catch (e) {
         setStatus((st) => { const { [sk]: _, ...rest } = st; return rest; });
         setError(`${h.title}: ${errText(e)}`);

@@ -483,7 +483,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
     .map((g) => { const files = data.files.filter((f) => groups.groups[f.file_name] === g); return { g, files, on: files.filter((f) => f.enabled).length }; })
     .filter((x) => x.files.length > 0);
   const toggleGroup = async (g: string, enabled: boolean) => {
-    try { await mods.toggleGroup(inst.id, g, enabled); load(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await mods.toggleGroup(inst.id, g, enabled); load(); } catch (e) { await dialog.alert(t("Группа модов не переключилась"), errText(e)); }
   };
   const autoGroups = async () => {
     setGrouping(true);
@@ -491,10 +491,10 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
       const n = await mods.autoGroups(inst.id);
       load();
       await dialog.alert(t("Готово"), n ? t("Разложено по группам: {0}. Остальные можно отнести к группе вручную в колонке «Группа».", n) : t("Новых модов, которые можно разложить автоматически, нет. Отнесите их к группе вручную в колонке «Группа»."));
-    } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); } finally { setGrouping(false); }
+    } catch (e) { await dialog.alert(t("Моды не разложены по группам"), errText(e)); } finally { setGrouping(false); }
   };
   const toggle = async (file: string, enabled: boolean) => {
-    try { await mods.toggle(inst.id, file, enabled); load(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await mods.toggle(inst.id, file, enabled); load(); } catch (e) { await dialog.alert(t("Мод не переключился"), errText(e)); }
   };
   const remove = async (f: ModFile) => {
     const world = f.world_content
@@ -502,7 +502,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
       : "";
     const ok = await dialog.confirm({ title: t("Удалить {0}?", modTitle(f)), body: t("Перед удалением сохранится снимок, вернуть мод можно на вкладке «Откат». Если сомневаетесь, лучше выключите мод.") + world, confirm: t("Удалить"), danger: true });
     if (!ok) return;
-    try { await mods.remove(inst.id, f.file_name); load(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await mods.remove(inst.id, f.file_name); load(); } catch (e) { await dialog.alert(t("Мод не удалён"), errText(e)); }
   };
   const updates = async () => {
     setChecking(true);
@@ -526,7 +526,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
     catch (e) { await dialog.alert(t("Не удалось подобрать Controlify"), errText(e)); }
   };
   const pin = async (f: ModFile) => {
-    try { await mods.pin(inst.id, f.file_name, !f.source?.pinned); load(); refreshUpdates(); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); }
+    try { await mods.pin(inst.id, f.file_name, !f.source?.pinned); load(); refreshUpdates(); } catch (e) { await dialog.alert(t("Закрепление не сменилось"), errText(e)); }
   };
   const r = data.report;
   const base = (name: string) => name.replace(/\.disabled$/, "");
@@ -596,7 +596,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
           <dt>{t("Группа")}</dt>
           <dd>
             <select className="field auto mini" aria-label={t("Группа для {0}", modTitle(f))} value={groups.groups[f.file_name] ?? ""}
-              onChange={(e) => mods.setGroup(inst.id, f.file_name, e.target.value || null).then(load).catch((er) => dialog.alert(t("Не получилось"), errText(er)))}>
+              onChange={(e) => mods.setGroup(inst.id, f.file_name, e.target.value || null).then(load).catch((er) => dialog.alert(t("Группа мода не сменилась"), errText(er)))}>
               <option value="">—</option>
               {groups.names.map((g) => <option key={g} value={g}>{tc(g)}</option>)}
             </select>
@@ -612,7 +612,7 @@ export function ModsTab({ inst, running, tabs, bisecting, onBisect, onCatalog }:
           <button className={`btn ${f.enabled ? "pri" : ""}`} disabled={running} onClick={() => toggle(f.file_name, !f.enabled)}>{f.enabled ? t("Выключить") : t("Включить")}</button>
           <button className="btn" disabled={running} onClick={() => remove(f)}>{t("Удалить")}</button>
           <button className="btn" disabled={running} onClick={() => pin(f)} title={t("Закреплённая версия не обновляется")}>{f.source?.pinned ? t("Открепить") : t("Закрепить")}</button>
-          {f.source?.source === "modrinth" && f.source.project_id && <button className="btn" onClick={() => api.openLink(`https://modrinth.com/mod/${f.source!.project_id}`).catch((e) => dialog.alert(t("Не получилось"), errText(e)))}>{t("На Modrinth")}</button>}
+          {f.source?.source === "modrinth" && f.source.project_id && <button className="btn" onClick={() => api.openLink(`https://modrinth.com/mod/${f.source!.project_id}`).catch((e) => dialog.alert(t("Ссылка не открылась"), errText(e)))}>{t("На Modrinth")}</button>}
         </div>
       </aside>
     );

@@ -58,7 +58,7 @@ export function CrashCard({ inst, a, code, onOpenTab, onReport, onAsk }: {
   ];
   const fix = async () => {
     setBusy(true);
-    try { const r = await choices[pick].run(); if (r) setDone(r); } catch (e) { await dialog.alert(t("Не получилось"), errText(e)); } finally { setBusy(false); }
+    try { const r = await choices[pick].run(); if (r) setDone(r); } catch (e) { await dialog.alert(t("Починка не удалась"), errText(e)); } finally { setBusy(false); }
   };
   const play = () => { launches.begin(inst.id); api.launch(inst.id).catch((e) => dialog.alert(t("Не удалось начать запуск"), errText(e))); };
 
@@ -82,7 +82,7 @@ export function CrashCard({ inst, a, code, onOpenTab, onReport, onAsk }: {
         {onReport && <button className="btn" onClick={onReport}>{t("Отчёт для поддержки")}</button>}
       </div>
       {done ? (
-        <span className="small">{t("Готово: {0}. Можно запускать —", done)} <button className="btn link small" onClick={play}>{t("Играть")}</button></span>
+        <span className="small">{t("Готово: {0}. Можно запускать:", done)} <button className="btn link small" onClick={play}>{t("Играть")}</button></span>
       ) : <span className="small muted">{t("Перед починкой создаётся снимок, отменить можно на вкладке «Откат».")}</span>}
       {a.actions.some((x) => x.kind === "update_drivers") && <span className="small muted">{t("Совет: обновите драйвер видеокарты.")}</span>}
     </div>
