@@ -81,25 +81,44 @@ pub fn parse_lan_announcement(data: &[u8]) -> Option<(String, u16)> {
     (port > 0).then(|| (motd.to_string(), port))
 }
 
-fn query(code: &str) -> String {
-    format!("{PROTO} ? {code}")
+/// Отпечаток для поиска в локальной сети: сам код в сеть не уходит, его видели бы все соседи
+/// по Wi-Fi. По отпечатку код не узнать.
+fn lan_tag(salt: &str, text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(format!("axel-room-lan-{salt}:{text}").as_bytes())[..12])
 }
 
-fn parse_query(data: &[u8]) -> Option<String> {
-    let code = std::str::from_utf8(data)
+fn query(code: &str) -> String {
+    format!("{PROTO} ? #{}", lan_tag("q", code))
+}
+
+/// Спрашивают ли нашу комнату: `Some(true)` — по отпечатку, `Some(false)` — открытым кодом
+/// (лаунчеры до 1.4.3), `None` — не нас.
+fn query_for(data: &[u8], code: &str) -> Option<bool> {
+    let asked = std::str::from_utf8(data)
         .ok()?
         .strip_prefix(PROTO)?
         .strip_prefix(" ? ")?;
-    normalize_code(code)
+    if let Some(tag) = asked.strip_prefix('#') {
+        return (tag == lan_tag("q", code)).then_some(true);
+    }
+    (normalize_code(asked).as_deref() == Some(code)).then_some(false)
 }
 
 /// Ответ хозяина: порт игры, порт копии сборки и название мира; порт игры 0 — комната есть, но мир
-/// ещё не открыт; порт сборки 0 — сборку скопировать нельзя.
-fn reply(code: &str, world: Option<&(String, u16)>, share: u16) -> String {
-    match world {
-        Some((motd, port)) => format!("{PROTO} ! {code} {port} {share} {motd}"),
-        None => format!("{PROTO} ! {code} 0 {share} "),
-    }
+/// ещё не открыт; порт сборки 0 — сборку скопировать нельзя. `proof` — вместо кода подпись
+/// ответа кодом: подделать её, не зная кода, нельзя.
+fn reply(code: &str, world: Option<&(String, u16)>, share: u16, proof: bool) -> String {
+    let (port, motd) = world.map_or((0, ""), |(m, p)| (*p, m.as_str()));
+    let who = if proof {
+        format!(
+            "#{}",
+            lan_tag("r", &format!("{code}:{port}:{share}:{motd}"))
+        )
+    } else {
+        code.to_string()
+    };
+    format!("{PROTO} ! {who} {port} {share} {motd}")
 }
 
 /// Что ответил хозяин на наш код.
@@ -111,17 +130,26 @@ enum Answer {
     Closed(u16),
 }
 
-/// Ответ хозяина — если это ответ на наш код.
-fn parse_reply(data: &[u8], code: &str) -> Option<Answer> {
+/// Ответ хозяина — если это ответ на наш код. `proof_only` — в локальной сети ответ должен быть
+/// подписан кодом, иначе любой сосед, увидев запрос, ответил бы первым и увёл игру к себе.
+fn parse_reply(data: &[u8], code: &str, proof_only: bool) -> Option<Answer> {
     let rest = std::str::from_utf8(data)
         .ok()?
         .strip_prefix(PROTO)?
         .strip_prefix(" ! ")?;
-    let rest = rest.strip_prefix(code)?.strip_prefix(' ')?;
+    let (who, rest) = rest.split_once(' ')?;
     let (port, rest) = rest.split_once(' ')?;
     let (share, motd) = rest.split_once(' ').unwrap_or((rest, ""));
     let share = share.parse::<u16>().ok()?;
-    match port.parse::<u16>().ok()? {
+    let port = port.parse::<u16>().ok()?;
+    let ok = match who.strip_prefix('#') {
+        Some(p) => p == lan_tag("r", &format!("{code}:{port}:{share}:{motd}")),
+        None => !proof_only && who == code,
+    };
+    if !ok {
+        return None;
+    }
+    match port {
         0 => Some(Answer::Closed(share)),
         p => Some(Answer::Open(p, share, motd.to_string())),
     }
@@ -291,9 +319,9 @@ pub async fn host(
                     Err(e) if is_transient(&e) => continue,
                     Err(e) => return Err(net_err("поиск комнаты", e)),
                 };
-                if parse_query(&b2[..n]).as_deref() == Some(code.as_str()) {
+                if let Some(proof) = query_for(&b2[..n], &code) {
                     // Отвечаем всегда: «мир ещё не открыт» гостю полезнее, чем тишина.
-                    let _ = disc.send_to(reply(&code, world.as_ref(), share_port).as_bytes(), from).await;
+                    let _ = disc.send_to(reply(&code, world.as_ref(), share_port, proof).as_bytes(), from).await;
                     if world.is_some() {
                         on_event(RoomEvent::GuestFound { ip: from.ip().to_string() });
                     }
@@ -392,7 +420,7 @@ async fn search_lan(code: &str, wait: Duration, any: bool) -> std::result::Resul
             loop {
                 match s.recv_from(&mut buf).await {
                     Ok((n, from)) => {
-                        if let Some(a) = parse_reply(&buf[..n], &code) {
+                        if let Some(a) = parse_reply(&buf[..n], &code, true) {
                             let _ = tx.send((a, from, via));
                         }
                     }
@@ -504,7 +532,8 @@ pub async fn join(code: String, on_event: EventFn) -> Result<()> {
     let announcer = announcer(via)
         .or_else(|_| announcer(None))
         .map_err(|e| net_err("объявление мира", e))?;
-    let ad = lan_announcement(&shown, local_port);
+    // В объявлении только название мира: код комнаты по сети открытым текстом не рассылаем.
+    let ad = lan_announcement(&motd, local_port);
     let mut tick = tokio::time::interval(Duration::from_millis(1500));
     loop {
         tokio::select! {
@@ -615,7 +644,9 @@ async fn internet_host(
                     let w = world.borrow().clone();
                     match (kind[0], w) {
                         (b'?', w) => {
-                            let _ = send.write_all(reply(&code, w.as_ref(), 0).as_bytes()).await;
+                            let _ = send
+                                .write_all(reply(&code, w.as_ref(), 0, false).as_bytes())
+                                .await;
                             let _ = send.finish();
                             if w.is_some() {
                                 on_event(RoomEvent::GuestFound { ip: guest });
@@ -666,7 +697,7 @@ async fn internet_find(code: &str) -> Result<(iroh::Endpoint, iroh::endpoint::Co
     let answer = tokio::time::timeout(Duration::from_secs(10), ask)
         .await
         .map_err(|_| silent_err(code))??;
-    match parse_reply(&answer, code) {
+    match parse_reply(&answer, code, false) {
         Some(Answer::Open(_, _, motd)) => Ok((ep, conn, motd)),
         Some(Answer::Closed(_)) => Err(closed_err(code)),
         None => Err(silent_err(code)),
@@ -870,29 +901,41 @@ mod tests {
 
     #[test]
     fn room_protocol_round_trip() {
+        let code = "K7M2QX4WBN8T";
+        let q = query(code);
+        assert!(!q.contains(code), "код не уходит в сеть открытым текстом");
+        assert_eq!(query_for(q.as_bytes(), code), Some(true));
+        assert_eq!(query_for(q.as_bytes(), "AAAAAAAAAAAA"), None);
         assert_eq!(
-            parse_query(query("K7M2QX4WBN8T").as_bytes()).as_deref(),
-            Some("K7M2QX4WBN8T")
+            query_for(format!("{PROTO} ? {code}").as_bytes(), code),
+            Some(false),
+            "старый лаунчер"
         );
-        assert_eq!(parse_query(b"AXEL-ROOM 1 ? nope"), None);
-        let r = reply(
-            "K7M2QX4WBN8T",
-            Some(&("Мир Васи".to_string(), 51234)),
-            40001,
-        );
+        assert_eq!(query_for(b"AXEL-ROOM 1 ? nope", code), None);
+        let world = ("Мир Васи".to_string(), 51234);
+        let r = reply(code, Some(&world), 40001, true);
+        assert!(!r.contains(code));
         assert_eq!(
-            parse_reply(r.as_bytes(), "K7M2QX4WBN8T"),
+            parse_reply(r.as_bytes(), code, true),
             Some(Answer::Open(51234, 40001, "Мир Васи".into()))
         );
         assert_eq!(
-            parse_reply(
-                reply("K7M2QX4WBN8T", None, 40001).as_bytes(),
-                "K7M2QX4WBN8T"
-            ),
+            parse_reply(reply(code, None, 40001, true).as_bytes(), code, true),
             Some(Answer::Closed(40001)),
             "мир не открыт, это ответ, а не тишина"
         );
-        assert_eq!(parse_reply(r.as_bytes(), "AAAAAAAAAAAA"), None, "чужой код");
+        assert_eq!(
+            parse_reply(r.as_bytes(), "AAAAAAAAAAAA", true),
+            None,
+            "чужой код"
+        );
+        // Сосед подменил порт в подписанном ответе: подпись не сходится.
+        let forged = r.replace("51234", "6666");
+        assert_eq!(parse_reply(forged.as_bytes(), code, true), None);
+        // Ответ открытым кодом в локальной сети не принимаем, через iroh — можно.
+        let plain = reply(code, Some(&world), 40001, false);
+        assert_eq!(parse_reply(plain.as_bytes(), code, true), None);
+        assert!(parse_reply(plain.as_bytes(), code, false).is_some());
     }
 
     #[test]
